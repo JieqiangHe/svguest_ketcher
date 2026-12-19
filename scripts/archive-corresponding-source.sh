@@ -38,10 +38,12 @@ elif [[ -f "${ROOT_DIR}/.ketcher-upstream/generated/THIRD_PARTY_LICENSES.txt" ]]
   cp "${ROOT_DIR}/.ketcher-upstream/generated/THIRD_PARTY_LICENSES.txt" "${STAGE}/THIRD_PARTY_LICENSES.txt"
 fi
 
+RELEASE_VERSION="${SVGUEST_RELEASE_VERSION:-3.21.0-r2}"
+
 cat > "${STAGE}/CORRESPONDING_SOURCE_MANIFEST.txt" <<EOF
 svguest_ketcher Corresponding Source Archive
 ============================================
-Release Version: 3.21.0-r1
+Release Version: ${RELEASE_VERSION}
 Generated At:    $(date -u +"%Y-%m-%dT%H:%M:%SZ")
 Repository:      https://github.com/JieqiangHe/svguest_ketcher
 

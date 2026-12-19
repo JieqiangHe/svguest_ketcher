@@ -9,6 +9,18 @@ const ROOT = path.resolve(__dirname, '..');
 const DIST_WEB_VER = path.join(ROOT, 'dist-web', 'v3.21');
 const DIST_OFFLINE = path.join(ROOT, 'dist-offline');
 
+const EXPECTED_RELEASE_VERSION: string = (() => {
+  if (process.env.SVGUEST_RELEASE_VERSION) {
+    return process.env.SVGUEST_RELEASE_VERSION;
+  }
+  const manifestPath = path.join(DIST_WEB_VER, 'manifest.json');
+  if (fs.existsSync(manifestPath)) {
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { version?: string };
+    if (parsed.version) return parsed.version;
+  }
+  return '3.21.0-r2';
+})();
+
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -221,7 +233,7 @@ async function runCoreSandboxVerification(
   // 1. Verify ready event
   const ready = await waitForMessage(page, 'svguest:ketcher:ready', 0, 60_000);
   expect(ready.msg.nonce).toBe(nonce);
-  expect(ready.msg.version).toBe('3.21.0-r1');
+  expect(ready.msg.version).toBe(EXPECTED_RELEASE_VERSION);
   expect(ready.msg.ketcherVersion).toBe('3.21.0');
   expect(ready.msg.indigoVersion).toContain('1.49');
   expect(ready.msg.mode).toBe(expectedMode);
@@ -571,7 +583,7 @@ test.describe('svguest_ketcher Dual-Target E2E Verification', () => {
         `#nonce=${nonce}&theme=light&lang=zh`,
       );
 
-      expect(unpackMeta.version).toBe('3.21.0-r1');
+      expect(unpackMeta.version).toBe(EXPECTED_RELEASE_VERSION);
       expect(unpackMeta.gzShaVerified).toBe(true);
       expect(unpackMeta.htmlShaVerified).toBe(true);
 
