@@ -1,12 +1,14 @@
-name: Build, Verify & Deploy svguest_ketcher
+name: Release Assets & Deploy GitHub Pages
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing Release tag (e.g. v3.21.0-r1) to build and upload assets to'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -18,11 +20,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-verify:
+  build-and-publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Resolve target ref and release tag
+        id: target
+        shell: bash
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "release" ]]; then
+            TAG="${{ github.event.release.tag_name }}"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "ref=${TAG}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            TAG="${{ inputs.release_tag }}"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "ref=${TAG}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "ref=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout target ref
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target.outputs.ref }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -51,46 +72,42 @@ jobs:
       - name: Run Playwright E2E verification on web & offline plugin targets
         run: npm run test:e2e
 
+      - name: Package dist-web static deployment archive
+        run: |
+          tar -czf dist-offline/svguest_ketcher-dist-web-v3.21.tar.gz -C dist-web .
+          ls -lh dist-offline/svguest_ketcher-dist-web-v3.21.tar.gz
+
+      - name: Archive Corresponding Source (EPAM Ketcher v3.21.0 + Indigo 1.49.0)
+        if: steps.target.outputs.tag != ''
+        run: bash scripts/archive-corresponding-source.sh
+
+      - name: Upload all release assets to current GitHub Release
+        if: steps.target.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.target.outputs.tag }}
+        run: |
+          gh release upload "${TAG_NAME}" \
+            dist-offline/svguest_ketcher.plugin.js \
+            dist-offline/svguest_ketcher-dist-web-v3.21.tar.gz \
+            dist-offline/manifest.json \
+            dist-offline/LICENSE \
+            dist-offline/NOTICE \
+            dist-offline/THIRD_PARTY_LICENSES.txt \
+            dist-offline/CORRESPONDING_SOURCE_MANIFEST.txt \
+            dist-offline/ketcher-3.21.0-indigo-corresponding-source.tar.gz \
+            --clobber
+
       - name: Configure GitHub Pages
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: actions/configure-pages@v5
 
       - name: Upload GitHub Pages artifact (dist-web/)
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist-web
 
-      - name: Archive Corresponding Source (EPAM Ketcher v3.21.0 + Indigo 1.49.0)
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: bash scripts/archive-corresponding-source.sh
-
-      - name: Publish GitHub Release artifacts
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ github.ref_name }}
-        run: |
-          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
-            gh release upload "${TAG_NAME}" \
-              dist-offline/svguest_ketcher.plugin.js \
-              dist-offline/manifest.json \
-              dist-offline/THIRD_PARTY_LICENSES.txt \
-              dist-offline/ketcher-3.21.0-indigo-corresponding-source.tar.gz \
-              --clobber
-          else
-            gh release create "${TAG_NAME}" \
-              dist-offline/svguest_ketcher.plugin.js \
-              dist-offline/manifest.json \
-              dist-offline/THIRD_PARTY_LICENSES.txt \
-              dist-offline/ketcher-3.21.0-indigo-corresponding-source.tar.gz \
-              --title "svguest_ketcher ${TAG_NAME}" \
-              --notes "Independent Apache-2.0 dual-target build of EPAM Ketcher 3.21.0 (en + zh-CN) & Indigo 1.49.0 WASM for svguest (not affiliated with or endorsed by EPAM Systems, Inc.). Includes unified offline plugin pack, build manifest, audited third-party production licenses, and pinned upstream Corresponding Source archive."
-          fi
-
   deploy-pages:
-    needs: build-and-verify
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    needs: build-and-publish
     runs-on: ubuntu-latest
     environment:
       name: github-pages

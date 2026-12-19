@@ -62,6 +62,8 @@ Rebuild Instructions (Multi-Language KETCHER_MULTI_LANGUAGE_BUILD=true):
   KETCHER_MULTI_LANGUAGE_BUILD=true (as automated in scripts/build-ketcher-i18n.mjs).
 EOF
 
+cp "${STAGE}/CORRESPONDING_SOURCE_MANIFEST.txt" "${DIST_OFFLINE}/CORRESPONDING_SOURCE_MANIFEST.txt"
+
 echo "[archive-source] Packaging ${OUT_TARBALL}..."
 tar -czf "${OUT_TARBALL}" -C "${WORK_DIR}" "ketcher-3.21.0-indigo-corresponding-source"
 rm -rf "${WORK_DIR}"
@@ -69,3 +71,4 @@ rm -rf "${WORK_DIR}"
 OUT_BYTES="$(wc -c < "${OUT_TARBALL}")"
 OUT_SHA256="$(sha256sum "${OUT_TARBALL}" | awk '{print $1}')"
 echo "[archive-source] Created ${OUT_TARBALL} (${OUT_BYTES} bytes, sha256=${OUT_SHA256})"
+echo "[archive-source] Manifest written to ${DIST_OFFLINE}/CORRESPONDING_SOURCE_MANIFEST.txt"
