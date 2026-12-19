@@ -1,31 +1,25 @@
 # svguest_ketcher
 
-[![License](https://img.shields.io/github/license/JieqiangHe/svguest_ketcher)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/JieqiangHe/svguest_ketcher)](https://github.com/JieqiangHe/svguest_ketcher/releases/latest)
-[![GitHub Pages](https://img.shields.io/badge/pages-online-blue)](https://jieqianghe.github.io/svguest_ketcher/v3.21/)
-
-An independent, on-demand Ketcher molecular and macromolecular drawing companion plugin for [svguest](https://github.com/JieqiangHe/svguest) (`www.svguest.online`). Runs entirely in the browser via sandboxed WebAssembly — no backend required.
-
-**Live: https://jieqianghe.github.io/svguest_ketcher/v3.21/** · [Releases](https://github.com/JieqiangHe/svguest_ketcher/releases/latest) · [svguest](https://www.svguest.online)
+On-demand chemical and macromolecular drawing module for [svguest](https://www.svguest.online), also accessible standalone at [ketcher.svguest.online](https://ketcher.svguest.online).
 
 ## Usage
 
-- **Online**: Loaded automatically on demand inside [svguest](https://www.svguest.online) from the hosted static build ([GitHub Pages mirror](https://jieqianghe.github.io/svguest_ketcher/v3.21/)).
-- **Offline**: Download `svguest_ketcher.plugin.js` from [GitHub Releases](https://github.com/JieqiangHe/svguest_ketcher/releases/latest) and import it into `svguest` for zero-network, single-file offline editing.
+- **Online**: Loaded automatically on demand inside [svguest](https://www.svguest.online), or open [ketcher.svguest.online](https://ketcher.svguest.online) directly.
+- **Offline**: Download `svguest_ketcher.plugin.js` from [Releases](../../releases/latest) and import it once in svguest, or place it next to `app.html` for local `file://` use.
 
 ## Capabilities
 
-- **Small molecules & reactions**: full 2D structure sketching, Quick Paste (`SMILES`, `InChI`, `Molfile`, `KET`), Clean Up, Layout, Aromatize, CIP R/S & E/Z, and MW/Formula calculation.
-- **Biological macromolecules**: RNA, DNA, peptides, antisense duplexes, `FASTA` / `IDT` / `HELM` import, and tight-cropped Monomer/Ribbon or Chemical Structure SVG export.
-- **3D molecular viewer**: interactive `Miew` 3D preview in both online and offline builds.
-- **Publication SVG & bilingual UI**: Indigo WebAssembly Cairo SVG renderer with ACS proportions, open-source font stack (`Arimo, 'Liberation Sans', sans-serif`), and English / Simplified Chinese (`zh-CN`) interface.
+- **Small molecules and reactions**: 2D sketching, Quick Load (`SMILES`, `InChI`, `Molfile`, name, or CAS with built-in offline biochemical lookup), layout, stereochemistry, and formula calculation.
+- **Biological macromolecules**: RNA, DNA, peptides, antisense duplexes, and `FASTA` / `IDT` / `HELM` editing with Monomer or Chemical Structure SVG output.
+- **3D molecular preview**: Built-in `Miew` 3D viewer in both online and single-file offline builds.
+- **Vector SVG round-trip**: Clean Indigo Cairo vector SVG export with lossless `data-ket` re-editing and bilingual (`en` / `zh-CN`) interface.
 
-## Documentation
+## Development & Integration
 
-See [`docs/INTEGRATION.md`](docs/INTEGRATION.md) for the `postMessage` RPC contract, `.plugin.js` offline loader interface, repository layout, local build/Playwright commands, and release workflow.
+See [docs/INTEGRATION.md](docs/INTEGRATION.md) for the `postMessage` RPC protocol, offline `.plugin.js` loader, dual-origin deployment, local build, and release workflow.
 
-## License & Notice
+## License & Credits
 
-Licensed under the **Apache License, Version 2.0** ([`LICENSE`](LICENSE)). `svguest_ketcher` is an independent integration for `svguest` and is **not affiliated with or endorsed by EPAM Systems, Inc.** (Apache-2.0 Section 6).
+Licensed under [Apache-2.0](LICENSE). Independent integration for svguest, not affiliated with or endorsed by EPAM Systems, Inc.
 
-Upstream components include EPAM Ketcher `3.21.0`, EPAM Indigo `1.49.0` (with Cairo SVG rendering), and Miew `0.11.1`. Full attribution, modification notices, third-party production licenses, and pinned upstream Corresponding Source archives are available in [`NOTICE`](NOTICE), the embedded offline Licenses drawer, and [GitHub Releases](https://github.com/JieqiangHe/svguest_ketcher/releases).
+Thanks to EPAM Life Sciences for open-sourcing Ketcher, Indigo, Miew, and Cairo integration. Full third-party notices are in [NOTICE](NOTICE); corresponding upstream source archives are published on [GitHub Releases](../../releases).

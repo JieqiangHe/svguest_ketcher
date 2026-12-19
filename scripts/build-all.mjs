@@ -4,11 +4,14 @@
  *
  * 1. Ensures multi-language upstream Ketcher v3.21.0 (`en` + `zh-CN`) is built.
  * 2. Runs production runtime license audit gate & generates THIRD_PARTY_LICENSES.txt.
- * 3. Builds Target 1: `dist-web/v3.21/` (streaming `.wasm` + lazy Miew 3D + relative paths).
+ * 3. Builds Target 1 directly into `dist-web/` root (streaming `.wasm` + lazy Miew 3D
+ *    + strict relative `./` paths for dual-active deployment at
+ *    https://ketcher.svguest.online/ and https://jieqianghe.github.io/svguest_ketcher/).
  * 4. Builds Target 2: `dist-offline/svguest_ketcher.plugin.js` (single-file offline HTML
  *    gzip level 9 compressed with plain-text Apache-2.0 / NOTICE / Sec. 4(b) header),
- *    and copies it to `dist-web/v3.21/svguest_ketcher.plugin.js`.
- * 5. Emits `manifest.json`, `dist-web/index.html`, and `dist-web/.nojekyll`.
+ *    and copies it to `dist-web/svguest_ketcher.plugin.js`.
+ * 5. Emits `manifest.json`, `.nojekyll`, `_headers` (CORS), and a backward-compatible
+ *    copy at `dist-web/v3.21/` (never emits a GitHub Pages `CNAME` file).
  * 6. Logs raw and gzipped byte sizes of all artifacts.
  */
 import { execFileSync } from 'node:child_process';
@@ -26,15 +29,15 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
-const RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r2';
+const RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r3';
 const KETCHER_VERSION = '3.21.0';
 const INDIGO_VERSION = '1.49.0';
-const SUBPATH_VERSION = 'v3.21';
+const COMPAT_SUBPATH = 'v3.21';
 const CORRESPONDING_SOURCE_URL =
   'https://github.com/JieqiangHe/svguest_ketcher/releases';
 
 const DIST_WEB_ROOT = path.join(ROOT, 'dist-web');
-const DIST_WEB_VER = path.join(DIST_WEB_ROOT, SUBPATH_VERSION);
+const DIST_WEB_COMPAT = path.join(DIST_WEB_ROOT, COMPAT_SUBPATH);
 const DIST_OFFLINE = path.join(ROOT, 'dist-offline');
 const SINGLEFILE_DIR = path.join(DIST_OFFLINE, '_singlefile');
 
@@ -65,21 +68,46 @@ function sanitizeForJsBlockComment(text) {
   return text.replace(/\*\//g, '* /');
 }
 
-function verifyWebRelativePaths(webDir) {
+function assertStorageShimBeforeModuleScript(html, label) {
+  const shimIdx = html.indexOf('id="svk-storage-shim"');
+  const moduleIdx = html.search(/<script\b[^>]*\btype=["']module["']/i);
+  if (shimIdx === -1) {
+    throw new Error(
+      `[build-all] Opaque-sandbox Storage shim (#svk-storage-shim) missing in ${label}!`,
+    );
+  }
+  if (moduleIdx === -1 || shimIdx >= moduleIdx) {
+    throw new Error(
+      `[build-all] #svk-storage-shim must appear strictly before <script type="module"> in ${label} (shimIdx=${shimIdx}, moduleIdx=${moduleIdx})!`,
+    );
+  }
+}
+
+function verifyWebRelativePaths(webDir, label) {
   const indexHtmlPath = path.join(webDir, 'index.html');
   const html = fs.readFileSync(indexHtmlPath, 'utf8');
 
-  // Must NOT contain root-relative `/assets/` references
-  if (/(?:src|href)=["']\/assets\//i.test(html)) {
+  // Must NOT contain root-relative `/assets/`, `/svguest_ketcher/`, or `/v3.21/` URLs
+  if (/(?:src|href)=["']\/(?:assets|svguest_ketcher|v3\.21)\//i.test(html)) {
     throw new Error(
-      '[build-all] Relative path invariant violated in dist-web/v3.21/index.html: found root-relative /assets/ URL!',
+      `[build-all] Relative path invariant violated in ${label}/index.html: found root-relative asset or subpath prefix!`,
     );
   }
+
+  // Must reference relative `./assets/`
+  if (!/(?:src|href)=["']\.\/assets\//i.test(html)) {
+    throw new Error(
+      `[build-all] Expected relative ./assets/ references in ${label}/index.html!`,
+    );
+  }
+
+  // Must contain inline Storage shim strictly before the module bundle
+  assertStorageShimBeforeModuleScript(html, `${label}/index.html`);
 
   // Must contain embedded OSS notices
   if (!html.includes('<script type="text/plain" id="ketcher-oss-notices"><<<SECTION:NOTICE>>>')) {
     throw new Error(
-      '[build-all] Embedded #ketcher-oss-notices missing or unreplaced in dist-web/v3.21/index.html!',
+      `[build-all] Embedded #ketcher-oss-notices missing or unreplaced in ${label}/index.html!`,
     );
   }
 
@@ -88,30 +116,31 @@ function verifyWebRelativePaths(webDir) {
   const wasmFile = assets.find((f) => f.endsWith('.wasm'));
   if (!wasmFile) {
     throw new Error(
-      '[build-all] Expected streaming .wasm binary in dist-web/v3.21/assets/!',
+      `[build-all] Expected streaming .wasm binary in ${label}/assets/!`,
     );
   }
 
   const miewChunk = assets.find((f) => f.includes('miew-3d') && f.endsWith('.js'));
   if (!miewChunk) {
     throw new Error(
-      '[build-all] Expected lazy-loaded miew-3d chunk in dist-web/v3.21/assets/!',
+      `[build-all] Expected lazy-loaded miew-3d chunk in ${label}/assets/!`,
     );
   }
 
-  // Verify no JS asset references root `/assets/`
+  // Verify no JS/CSS asset hard-codes root-relative `/assets/`, `/svguest_ketcher/`, or `/v3.21/`
+  const forbiddenAssetPrefixRe = /["']\/(?:assets|svguest_ketcher|v3\.21)\//;
   for (const file of assets) {
     if (!file.endsWith('.js') && !file.endsWith('.css')) continue;
     const content = fs.readFileSync(path.join(assetsDir, file), 'utf8');
-    if (content.includes('"/assets/') || content.includes("'/assets/")) {
+    if (forbiddenAssetPrefixRe.test(content)) {
       throw new Error(
-        `[build-all] Relative path invariant violated in assets/${file}: found root-relative "/assets/"!`,
+        `[build-all] Relative path invariant violated in ${label}/assets/${file}: found hard-coded absolute path prefix!`,
       );
     }
   }
 
   console.log(
-    `[build-all] Relative path & streaming checks passed (WASM: assets/${wasmFile}, lazy Miew: assets/${miewChunk}).`,
+    `[build-all] Relative path, Storage shim ordering & streaming checks passed for ${label} (WASM: assets/${wasmFile}, lazy Miew: assets/${miewChunk}).`,
   );
 }
 
@@ -130,6 +159,7 @@ function buildOfflinePluginPack() {
       '[build-all] Offline single-file HTML still contains external script or stylesheet references!',
     );
   }
+  assertStorageShimBeforeModuleScript(htmlStr, 'dist-offline/_singlefile/index.html');
   if (
     !htmlStr.includes(
       '<script type="text/plain" id="ketcher-oss-notices"><<<SECTION:NOTICE>>>',
@@ -208,12 +238,15 @@ function buildOfflinePluginPack() {
   };
 }
 
-function collectFilesRecursive(dir, baseDir = dir) {
+function collectFilesRecursive(dir, baseDir = dir, ignoreNames = new Set()) {
   const results = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (dir === baseDir && ignoreNames.has(entry.name)) {
+      continue;
+    }
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectFilesRecursive(full, baseDir));
+      results.push(...collectFilesRecursive(full, baseDir, ignoreNames));
     } else if (entry.isFile()) {
       const rel = path.relative(baseDir, full).replace(/\\/g, '/');
       const buf = fs.readFileSync(full);
@@ -228,41 +261,92 @@ function collectFilesRecursive(dir, baseDir = dir) {
   return results.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-function writeRootLandingPage() {
-  const html = `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>svguest_ketcher (${RELEASE_VERSION})</title>
-    <meta http-equiv="refresh" content="0; url=./${SUBPATH_VERSION}/" />
-    <style>
-      body { font-family: Arimo, 'Liberation Sans', sans-serif; background: #1f1f1f; color: #ececec; margin: 0; padding: 32px; line-height: 1.6; }
-      main { max-width: 720px; margin: 0 auto; background: #292929; border: 1px solid #3a3a3a; border-radius: 10px; padding: 24px 28px; }
-      a { color: #60a5fa; }
-      code { background: #171717; padding: 2px 6px; border-radius: 4px; }
-    </style>
-  </head>
-  <body>
-    <main>
-      <h1>svguest_ketcher <code>${RELEASE_VERSION}</code></h1>
-      <p>
-        Independent Apache-2.0 sandboxed integration of EPAM Ketcher ${KETCHER_VERSION} &amp; Indigo ${INDIGO_VERSION}
-        for <a href="https://www.svguest.online">svguest</a> (not affiliated with or endorsed by EPAM Systems, Inc.).
-      </p>
-      <ul>
-        <li><a href="./${SUBPATH_VERSION}/">Launch Sandboxed Editor (<code>./${SUBPATH_VERSION}/</code>)</a></li>
-        <li><a href="./${SUBPATH_VERSION}/svguest_ketcher.plugin.js">Unified Offline Plugin Pack (<code>svguest_ketcher.plugin.js</code>)</a></li>
-        <li><a href="./${SUBPATH_VERSION}/manifest.json">Build Manifest (<code>manifest.json</code>)</a></li>
-        <li><a href="./${SUBPATH_VERSION}/THIRD_PARTY_LICENSES.txt">Third-Party Production Licenses</a></li>
-        <li><a href="${CORRESPONDING_SOURCE_URL}">Corresponding Source Archives (GitHub Releases)</a></li>
-      </ul>
-    </main>
-  </body>
-</html>
-`;
-  fs.writeFileSync(path.join(DIST_WEB_ROOT, 'index.html'), html, 'utf8');
+function copyDirRecursive(srcDir, dstDir) {
+  fs.mkdirSync(dstDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const src = path.join(srcDir, entry.name);
+    const dst = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(src, dst);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(src, dst);
+    }
+  }
+}
+
+function writeDualOriginHostFiles() {
   fs.writeFileSync(path.join(DIST_WEB_ROOT, '.nojekyll'), '', 'utf8');
+
+  // Ensure no GitHub Pages CNAME file is emitted so github.io mirror stays active without 301 redirect
+  const cnamePath = path.join(DIST_WEB_ROOT, 'CNAME');
+  if (fs.existsSync(cnamePath)) {
+    fs.rmSync(cnamePath, { force: true });
+  }
+
+  // Emit static-host CORS header rules (EdgeOne Pages / Cloudflare Pages / Netlify)
+  // covering root `/` and legacy compatibility subpath `/v3.21/` (plus `/ketcher/v3.21/`).
+  const headersContent = [
+    '/manifest.json',
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=300',
+    '',
+    '/svguest_ketcher.plugin.js',
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=3600',
+    '',
+    '/assets/*',
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    `/${COMPAT_SUBPATH}/manifest.json`,
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=300',
+    '',
+    `/${COMPAT_SUBPATH}/svguest_ketcher.plugin.js`,
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=3600',
+    '',
+    `/${COMPAT_SUBPATH}/assets/*`,
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    `/ketcher/${COMPAT_SUBPATH}/manifest.json`,
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=300',
+    '',
+    `/ketcher/${COMPAT_SUBPATH}/svguest_ketcher.plugin.js`,
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=3600',
+    '',
+  ].join('\n');
+  fs.writeFileSync(path.join(DIST_WEB_ROOT, '_headers'), headersContent, 'utf8');
+}
+
+function mirrorToCompatSubpath() {
+  fs.rmSync(DIST_WEB_COMPAT, { recursive: true, force: true });
+  fs.mkdirSync(DIST_WEB_COMPAT, { recursive: true });
+
+  const rootItemsToMirror = [
+    'index.html',
+    'assets',
+    'LICENSE',
+    'NOTICE',
+    'THIRD_PARTY_LICENSES.txt',
+    'svguest_ketcher.plugin.js',
+    'manifest.json',
+  ];
+
+  for (const name of rootItemsToMirror) {
+    const src = path.join(DIST_WEB_ROOT, name);
+    const dst = path.join(DIST_WEB_COMPAT, name);
+    if (!fs.existsSync(src)) continue;
+    const stat = fs.statSync(src);
+    if (stat.isDirectory()) {
+      copyDirRecursive(src, dst);
+    } else {
+      fs.copyFileSync(src, dst);
+    }
+  }
 }
 
 function main() {
@@ -274,23 +358,23 @@ function main() {
   // Step 2: Run production runtime license audit gate
   auditProductionLicenses();
 
-  // Step 3: Build Target 1 (dist-web/v3.21/)
+  // Step 3: Build Target 1 directly into `dist-web/` root
   runVite('vite.config.web.ts');
-  verifyWebRelativePaths(DIST_WEB_VER);
+  verifyWebRelativePaths(DIST_WEB_ROOT, 'dist-web');
 
-  // Copy legal files into dist-web/v3.21/
-  fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(DIST_WEB_VER, 'LICENSE'));
-  fs.copyFileSync(path.join(ROOT, 'NOTICE'), path.join(DIST_WEB_VER, 'NOTICE'));
+  // Copy legal files into dist-web/ root
+  fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(DIST_WEB_ROOT, 'LICENSE'));
+  fs.copyFileSync(path.join(ROOT, 'NOTICE'), path.join(DIST_WEB_ROOT, 'NOTICE'));
   fs.copyFileSync(
     GENERATED_THIRD_PARTY_PATH,
-    path.join(DIST_WEB_VER, 'THIRD_PARTY_LICENSES.txt'),
+    path.join(DIST_WEB_ROOT, 'THIRD_PARTY_LICENSES.txt'),
   );
 
   // Step 4: Build Target 2 (dist-offline/svguest_ketcher.plugin.js)
   runVite('vite.config.offline.ts');
   const pluginMeta = buildOfflinePluginPack();
 
-  // Copy legal files into dist-offline/ and copy unified plugin into dist-web/v3.21/
+  // Copy legal files into dist-offline/ and copy unified plugin into dist-web/ root
   fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(DIST_OFFLINE, 'LICENSE'));
   fs.copyFileSync(path.join(ROOT, 'NOTICE'), path.join(DIST_OFFLINE, 'NOTICE'));
   fs.copyFileSync(
@@ -299,11 +383,15 @@ function main() {
   );
   fs.copyFileSync(
     pluginMeta.pluginPath,
-    path.join(DIST_WEB_VER, 'svguest_ketcher.plugin.js'),
+    path.join(DIST_WEB_ROOT, 'svguest_ketcher.plugin.js'),
   );
 
-  // Step 5: Emit manifest.json for both dist-web/v3.21/ and dist-offline/
-  const webFiles = collectFilesRecursive(DIST_WEB_VER);
+  // Step 5: Emit manifest.json for both dist-web/ root and dist-offline/
+  const webFiles = collectFilesRecursive(
+    DIST_WEB_ROOT,
+    DIST_WEB_ROOT,
+    new Set([COMPAT_SUBPATH, '.nojekyll', '_headers', 'manifest.json', 'CNAME']),
+  );
   const manifest = {
     name: 'svguest_ketcher',
     version: RELEASE_VERSION,
@@ -315,8 +403,11 @@ function main() {
     builtAt: new Date().toISOString(),
     correspondingSourceUrl: CORRESPONDING_SOURCE_URL,
     deployments: {
-      primaryCdn: `https://www.svguest.online/ketcher/${SUBPATH_VERSION}/`,
-      githubPagesMirror: `https://jieqianghe.github.io/svguest_ketcher/${SUBPATH_VERSION}/`,
+      primary: 'https://ketcher.svguest.online/',
+      githubPagesMirror: 'https://jieqianghe.github.io/svguest_ketcher/',
+      subdomainMirror: 'https://ketcher.svguest.online/',
+      primaryCdn: `https://www.svguest.online/ketcher/${COMPAT_SUBPATH}/`,
+      legacySubpath: `https://ketcher.svguest.online/${COMPAT_SUBPATH}/`,
     },
     offlinePlugin: {
       file: 'svguest_ketcher.plugin.js',
@@ -332,18 +423,20 @@ function main() {
   };
 
   const manifestJson = JSON.stringify(manifest, null, 2) + '\n';
-  fs.writeFileSync(path.join(DIST_WEB_VER, 'manifest.json'), manifestJson, 'utf8');
+  fs.writeFileSync(path.join(DIST_WEB_ROOT, 'manifest.json'), manifestJson, 'utf8');
   fs.writeFileSync(path.join(DIST_OFFLINE, 'manifest.json'), manifestJson, 'utf8');
 
-  // Step 6: Write dist-web root redirect/info page & .nojekyll
-  writeRootLandingPage();
+  // Step 6: Mirror a backward-compatible copy at dist-web/v3.21/ and emit .nojekyll + _headers
+  mirrorToCompatSubpath();
+  verifyWebRelativePaths(DIST_WEB_COMPAT, `dist-web/${COMPAT_SUBPATH}`);
+  writeDualOriginHostFiles();
 
   // Step 7: Report final raw and gzipped byte sizes of all artifacts
   const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
   console.log(`\n========================================================================`);
   console.log(`svguest_ketcher Dual-Target Build Complete (${elapsedSec}s)`);
   console.log(`========================================================================`);
-  console.log(`Target 1 — dist-web/${SUBPATH_VERSION}/ (Streaming WASM + Lazy Miew):`);
+  console.log(`Target 1 - dist-web/ root (+ ${COMPAT_SUBPATH}/ compat copy, Streaming WASM + Lazy Miew):`);
   let totalWebRaw = 0;
   let totalWebGz = 0;
   for (const f of webFiles) {
@@ -358,7 +451,7 @@ function main() {
     `  ${'TOTAL (excl. offline plugin copy)'.padEnd(48)} raw=${formatBytes(totalWebRaw).padStart(10)} (${totalWebRaw} B) | gzip=${formatBytes(totalWebGz).padStart(10)} (${totalWebGz} B)`,
   );
 
-  console.log(`\nTarget 2 — dist-offline/svguest_ketcher.plugin.js (Unified Offline Pack):`);
+  console.log(`\nTarget 2 - dist-offline/svguest_ketcher.plugin.js (Unified Offline Pack):`);
   console.log(
     `  Single-file HTML (uncompressed)                  raw=${formatBytes(pluginMeta.htmlBytes).padStart(10)} (${pluginMeta.htmlBytes} B) | sha256=${pluginMeta.htmlSha256.slice(0, 16)}...`,
   );

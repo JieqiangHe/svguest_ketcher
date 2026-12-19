@@ -12,7 +12,7 @@ export default defineConfig({
     format: 'es',
   },
   build: {
-    outDir: 'dist-web/v3.21',
+    outDir: 'dist-web',
     emptyOutDir: true,
     assetsInlineLimit: 4096,
     minify: 'esbuild',

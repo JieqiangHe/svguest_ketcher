@@ -1,10 +1,10 @@
-# AGENTS.md — `svguest_ketcher` Project & Operations Guide
+# AGENTS.md - `svguest_ketcher` Project & Operations Guide
 
 Authoritative project map, engineering invariants, and operational runbook for human and AI contributors working in `JieqiangHe/svguest_ketcher`.
 
 ## 1. Project Overview
 
-`svguest_ketcher` is an independent **Apache-2.0** dual-target sandboxed integration of **EPAM Ketcher `3.21.0`** and **EPAM Indigo `1.49.0`** (with Cairo SVG rendering and Miew `0.11.1` 3D viewer) built as an on-demand companion plugin for [svguest](https://github.com/JieqiangHe/svguest) (`https://www.svguest.online`). It is **not affiliated with or endorsed by EPAM Systems, Inc.** (Apache-2.0 Section 6).
+`svguest_ketcher` is an independent **Apache-2.0** dual-target sandboxed integration of **EPAM Ketcher `3.21.0`** and **EPAM Indigo `1.49.0`** (with Cairo SVG rendering and Miew `0.11.1` 3D viewer) built as an on-demand companion plugin for [svguest](https://github.com/JieqiangHe/svguest) (`https://www.svguest.online`), and also directly usable standalone at `https://ketcher.svguest.online/`. It is **not affiliated with or endorsed by EPAM Systems, Inc.** (Apache-2.0 Section 6).
 
 Full integration contract and protocol schemas live in [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
@@ -17,27 +17,28 @@ Full integration contract and protocol schemas live in [`docs/INTEGRATION.md`](d
 ├── scripts/
 │   ├── build-ketcher-i18n.mjs          # Clones & builds epam/ketcher@v3.21.0 with KETCHER_MULTI_LANGUAGE_BUILD=true
 │   ├── audit-licenses.mjs              # Walks runtime deps, enforces GPLv3-compatibility gate, generates THIRD_PARTY_LICENSES.txt
-│   ├── build-all.mjs                   # Dual-target orchestrator (dist-web/v3.21/ + dist-offline/svguest_ketcher.plugin.js + manifest.json)
+│   ├── build-all.mjs                   # Dual-target orchestrator (dist-web/ root + v3.21/ compat + dist-offline/svguest_ketcher.plugin.js)
 │   └── archive-corresponding-source.sh # Downloads & archives pinned epam/ketcher@v3.21.0 + epam/Indigo@indigo-1.49.0 tarballs
 ├── src/
 │   ├── main.tsx                        # Entry point (imports polyfills -> Ketcher CSS -> host CSS -> App)
 │   ├── polyfills.ts                    # Browser polyfills (Buffer, process, events, globalThis) & pre-init ACS opts seeding
-│   ├── App.tsx                         # Compact dark/light host bar, Editor mount, reactive macro mode hook, nonce-validated RPC
-│   ├── LicenseDrawer.tsx               # Offline drawer parsing embedded <script type="text/plain" id="ketcher-oss-notices">
+│   ├── App.tsx                         # Dual-mode shell (0px embed / 34px standalone graphite bar), Editor mount, nonce-validated RPC
+│   ├── LicenseDrawer.tsx               # Standalone About & offline legal notices modal parsing #ketcher-oss-notices
 │   ├── acsDefaults.ts                  # ACS publication proportions + open-source font stack (Arimo, 'Liberation Sans', sans-serif)
-│   ├── i18n-host.ts                    # Bilingual en/zh host copy & Ketcher i18next bridge (zh <-> zh-CN)
+│   ├── i18n-host.ts                    # Plain-text host copy & one-way Ketcher i18next bridge (zh <-> zh-CN)
+│   ├── moleculeLookup.ts               # Built-in offline plant/biochemical SMILES table + Indigo & PubChem query resolver
 │   ├── structureLoader.ts              # Unified loader for KET, Molfile, SMILES, InChI, HELM, FASTA, IDT + macro round-trip
-│   ├── svgExport.ts                    # Empty-canvas check, sync-safe getSmiles/getMolfile, Cairo SVG & macro viewport SVG serializer
+│   ├── svgExport.ts                    # Empty-canvas check, safeGetKet, white-backdrop-stripped Cairo SVG & macro viewport SVG serializer
 │   ├── structService.web.ts            # Streaming binaryWasm provider (`ketcher-standalone/dist/binaryWasm`)
 │   ├── structService.offline.ts        # Base64-inlined WASM worker provider (`ketcher-standalone`)
 │   ├── types.ts                        # RPC message & global window TypeScript interfaces
-│   ├── styles.css                      # svguest dark (#1f1f1f / #292929) & light chrome styling
+│   ├── styles.css                      # Dual-mode CSS (0px embed hiding native fullscreen btn; 34px #1f1f1f standalone graphite bar)
 │   └── shims/
 │       ├── miew-react-bridge.ts        # Wraps miew-react and sets window.Miew while keeping Miew lazy-chunked in web builds
 │       └── modules.d.ts                # Ambient types for virtual Vite aliases & polyfills
-├── tests/e2e.spec.ts                   # Playwright E2E suite testing subpath dist-web & offline blob: plugin
+├── tests/e2e.spec.ts                   # Playwright E2E suite testing root, subpath, standalone bar, embed headless & offline blob plugin
 ├── vite.shared.ts                      # Shared Vite config: base './', multi-language aliases, Node polyfills, OSS notice injection
-├── vite.config.web.ts                  # Target 1 (dist-web/v3.21/) with streaming .wasm + lazy miew-3d chunk
+├── vite.config.web.ts                  # Target 1 (dist-web/ root) with streaming .wasm + lazy miew-3d chunk
 ├── vite.config.offline.ts              # Target 2 (vite-plugin-singlefile -> dist-offline/svguest_ketcher.plugin.js)
 ├── playwright.config.ts                # Headless Chromium config with SwiftShader WebGL enabled for Miew 3D
 ├── LICENSE                             # Apache License 2.0
@@ -47,73 +48,61 @@ Full integration contract and protocol schemas live in [`docs/INTEGRATION.md`](d
 ```
 
 Generated / cached directories (gitignored):
-- `.ketcher-upstream/v3.21.0/` — cached multi-language (`en` + `zh-CN`) Rollup outputs of `ketcher-react` and `ketcher-macromolecules`.
-- `dist-web/` — Target 1 static site (`v3.21/`, `index.html`, `.nojekyll`).
-- `dist-offline/` — Target 2 plugin (`svguest_ketcher.plugin.js`), `manifest.json`, legal files, `svguest_ketcher-dist-web-v3.21.tar.gz`, `CORRESPONDING_SOURCE_MANIFEST.txt`, and `ketcher-3.21.0-indigo-corresponding-source.tar.gz`.
+- `.ketcher-upstream/v3.21.0/` - cached multi-language (`en` + `zh-CN`) Rollup outputs of `ketcher-react` and `ketcher-macromolecules`.
+- `dist-web/` - Target 1 static site at root (`/`) + backward-compatible `/v3.21/` mirror, `.nojekyll`, and `_headers` (never includes `CNAME`).
+- `dist-offline/` - Target 2 plugin (`svguest_ketcher.plugin.js`), `manifest.json`, legal files, `svguest_ketcher-dist-web-v3.21.tar.gz`, `CORRESPONDING_SOURCE_MANIFEST.txt`, and `ketcher-3.21.0-indigo-corresponding-source.tar.gz`.
 
 ## 3. Non-Negotiable Engineering Invariants
 
-1. **Exact Version Pinning**: Every version in `package.json` (`dependencies`, `devDependencies`, `overrides`) MUST be exact — no `^`, `~`, or `*` ranges. `scripts/audit-licenses.mjs` enforces this and fails the build if a range is introduced.
+1. **Exact Version Pinning**: Every version in `package.json` (`dependencies`, `devDependencies`, `overrides`) MUST be exact - no `^`, `~`, or `*` ranges. `scripts/audit-licenses.mjs` enforces this and fails the build if a range is introduced.
 2. **Zero Feature Amputation**:
-   - Retain Small Molecules & Reactions, Biological Macromolecules (never pass `disableMacromoleculesEditor`), 3D Molecular Viewer (`window.Miew` exposed cleanly), full render-enabled Indigo WASM (`indigo-ketcher-1.49.0.wasm`), and native `en` + `zh-CN` (`简体中文`) translations.
+   - Retain Small Molecules & Reactions, Biological Macromolecules (never pass `disableMacromoleculesEditor`), 3D Molecular Viewer (`window.Miew` exposed cleanly), full render-enabled Indigo WASM (`indigo-ketcher-1.49.0.wasm`), and native `en` + `zh-CN` translations.
    - Upstream npm tarballs of `ketcher-react@3.21.0` and `ketcher-macromolecules@3.21.0` are English-only; always build both from pinned `epam/ketcher@v3.21.0` with `KETCHER_MULTI_LANGUAGE_BUILD=true` via `scripts/build-ketcher-i18n.mjs`.
-3. **Relative Path Invariant (`CRITICAL`)**:
-   - Identical `dist-web/v3.21/` files must work from `https://www.svguest.online/ketcher/v3.21/`, `https://jieqianghe.github.io/svguest_ketcher/v3.21/`, and arbitrary subpaths (verified in E2E under `/subpath/v3.21/`).
-   - Vite MUST keep `base: './'` and `<Editor staticResourcesUrl="./" />`. Never emit root-relative `/assets/` URLs.
-4. **Build Compatibility Gotchas Already Solved (Do Not Regress)**:
+3. **Dual-Active Relative Path & No-CNAME Invariant (`CRITICAL`)**:
+   - Identical `dist-web/` root files must run identically at `https://ketcher.svguest.online/` (root `/`), `https://jieqianghe.github.io/svguest_ketcher/` (subpath `/svguest_ketcher/`), and compatibility `/v3.21/` (verified in E2E).
+   - Vite MUST keep `base: './'` and `<Editor staticResourcesUrl="./" />`. Never emit root-relative `/assets/`, `/svguest_ketcher/`, or `/v3.21/` prefixes.
+   - Never add a `CNAME` file to the repository or `dist-web/`, so `github.io` stays active as a backup mirror without forced 301 redirect.
+   - Emit `dist-web/_headers` returning `Access-Control-Allow-Origin: *` on root `/manifest.json`, `/svguest_ketcher.plugin.js`, `/assets/*`, and `/v3.21/*`.
+4. **Dual-Mode UI & Plain-Text Rule**:
+   - Never use emojis or decorative icons in UI or documentation.
+   - Embed mode (`embed=1` or `window.self !== window.top`): `0px` internal top bar, hide Ketcher native `[data-testid="fullscreen-mode-button"]`, no language toggle button, one-way host language sync (`?lang=`, `set-lang`), `Cmd/Ctrl+Enter` guarded against open child modals, and never intercept `Esc`.
+   - Standalone mode: `34px` single-row graphite top bar (`#1f1f1f`, `1px solid #2e2e2e`, `24px` controls, `12px` font, `4px` radius, no bright blue buttons, no language toggle).
+5. **Build & Runtime Gotchas Already Solved (Do Not Regress)**:
    - `ketcher-core`'s ESM build calls `require('raphael')`; keep `build.commonjsOptions: { transformMixedEsModules: true, include: [/node_modules/, /\.ketcher-upstream/] }` in both `vite.config.web.ts` and `vite.config.offline.ts`.
-   - `ketcher.getSmiles()` throws **synchronously** in Macromolecules mode; always wrap `getSmiles()` and `getMolfile()` in a sync+async safe helper (`safeCallString` in `src/svgExport.ts`).
-   - Do **not** pass `backgroundColor: ''` to `ketcher.generateImage(ket, { outputFormat: 'svg' })`; Indigo's option manager rejects empty color strings. Omitting `backgroundColor` produces a transparent Cairo SVG.
-   - Seed ACS defaults in `src/polyfills.ts` before `ketcher-react` evaluates `readSettings()` at module load time, and keep Ketcher's Settings dialog fully editable.
-5. **License & Trademark Compliance Gate**:
+   - `ketcher.getSmiles()` throws synchronously in Macromolecules mode; always wrap `getSmiles()` and `getMolfile()` in `safeCallString` in `src/svgExport.ts`.
+   - `ketcher.getKet()` in Ketcher 3.21.0 passes `this.editor.selection()` (`null`, not `undefined`) to `KetSerializer.serialize()`, throwing `this field is used only for serialization/deserialization` on hidden micromolecules in Macromolecules mode; clear stale structures before cross-mode switches and keep `safeGetKet()` fallback.
+   - `imageResolution` in `SVGUEST_ACS_DEFAULTS` and `src/polyfills.ts` MUST be numeric `600` (not string `'600'`) to pass Ketcher 3.21 `SettingsService` JSON Schema validation.
+   - Do not pass `backgroundColor: ''` to `ketcher.generateImage(ket, { outputFormat: 'svg' })`; omit `backgroundColor` and pass output through `stripSvgWhiteBackground()`.
+   - Keep `<script id="svk-storage-shim">` at the top of `<head>` in `index.html` strictly before `<script type="module">` (asserted at build time in `scripts/build-all.mjs`) so `sandbox="allow-scripts"` opaque `blob:` iframes never throw `SecurityError`.
+   - In `src/svgExport.ts`, never delete `.selection-area` - Ketcher's `FlexModePolymerBondRenderer` and `SnakeModePolymerBondRenderer` assign `class="selection-area"` to visible inter-monomer bond `<line>`/`<path>` elements (`data-testid="bond"`). Only strip pure transparent hit-test areas and UI overlays.
+6. **License & Trademark Compliance Gate**:
    - Keep `esbuild: { legalComments: 'inline' }` so `/*!` and `@license` banners survive minification.
-   - `scripts/audit-licenses.mjs` MUST pass with zero single-licensed GPLv3-incompatible dependencies (`AFL-3.0`-only, `Apache-1.0`-only, `MPL-1.0`-only, `UNLICENSED`, proprietary, or unknown).
+   - `scripts/audit-licenses.mjs` MUST pass with zero single-licensed GPLv3-incompatible dependencies.
    - Keep Apache-2.0 `LICENSE`, EPAM `NOTICE`, Apache-2.0 Sec. 4(b) modification notice, third-party inventory, and Corresponding Source link embedded in both `#ketcher-oss-notices` and the top `/*! ... */` plain-text header of `svguest_ketcher.plugin.js`.
    - Never imply EPAM Systems, Inc. affiliation or endorsement (Apache-2.0 Section 6).
-6. **Commit Hygiene (`STRICT`)**:
-   - **NEVER** include `Co-Authored-By:` or `Generated with ...` trailers in any git commit message, tag message, or PR description.
+7. **Commit Hygiene (`STRICT`)**:
+   - NEVER include `Co-Authored-By:` or `Generated with ...` trailers in any git commit message, tag message, or PR description.
 
 ## 4. Common Local Operations
 
 ```bash
-# Install exact pinned dependencies
 npm ci
-
-# Typecheck TypeScript sources
 npm run typecheck
-
-# Build or verify cached multi-language Ketcher v3.21.0 bundles (en + zh-CN)
 npm run build:ketcher-i18n          # add -- --force to rebuild from scratch
-
-# Run production license audit gate & generate THIRD_PARTY_LICENSES.txt
 npm run audit:licenses
-
-# Full dual-target build (i18n check -> license audit -> dist-web/v3.21/ -> dist-offline/svguest_ketcher.plugin.js -> manifest.json)
-npm run build
-# Optional version override (CI sets this automatically from release tag):
-SVGUEST_RELEASE_VERSION=3.21.0-r2 npm run build
-
-# Run Playwright E2E tests (subpath /subpath/v3.21/ streaming web + offline blob: plugin)
+npm run build                       # optional: SVGUEST_RELEASE_VERSION=3.21.0-r3 npm run build
 npm run test:e2e
-
-# Archive exact pinned upstream Corresponding Source tarballs + CORRESPONDING_SOURCE_MANIFEST.txt
 npm run archive:source
 ```
 
 ## 5. Release & GitHub Pages Operations
 
-This repository deploys **exclusively through GitHub Releases** (ordinary pushes to `main` do **not** trigger GitHub Pages deployment):
+This repository deploys exclusively through GitHub Releases (ordinary pushes to `main` do not trigger GitHub Pages deployment):
 
-- **Workflow**: `.github/workflows/deploy.yml` (`Release Assets & Deploy GitHub Pages`)
-  - Triggers: `on: release: types: [published]` and `workflow_dispatch` (accepts optional `release_tag` input for manual backfill/re-deploy).
-  - Permissions: `contents: write`, `pages: write`, `id-token: write`.
-  - All Actions pin Node.js 24 native majors (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/cache@v6`, `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5`, `actions/deploy-pages@v5`) for zero deprecation warnings.
-- **GitHub Pages environment requirement**:
-  - Repo Pages source MUST be **GitHub Actions** (`build_type: workflow`).
-  - The `github-pages` environment MUST allow both `main` (`branch`) and `v*` (`tag`) deployment policies so `release.published` runs can deploy to Pages.
-- **Versioning convention**: `v<ketcherVersion>-r<revision>` (e.g., `v3.21.0-r2`). In CI, the leading `v` is stripped and passed as `SVGUEST_RELEASE_VERSION` so `svguest:ketcher:ready`, `window.__SVGUEST_KETCHER_PLUGIN__.version`, `manifest.json`, and `CORRESPONDING_SOURCE_MANIFEST.txt` automatically match the published tag.
-- **How to ship a new release**:
-  1. Commit and push changes to `main` (ensure `npm run typecheck && npm run build && npm run test:e2e` pass locally).
-  2. Create and publish a non-draft Latest Release on GitHub (UI: **Releases → Draft a new release → Create tag `v3.21.0-rN` → Publish release**, or CLI: `gh release create v3.21.0-rN --target main --latest --title "svguest_ketcher v3.21.0-rN" --notes "..."`).
-  3. The `release.published` workflow automatically builds, audits licenses, runs Playwright E2E, backfills all 8 Release assets (`svguest_ketcher.plugin.js`, `svguest_ketcher-dist-web-v3.21.tar.gz`, `manifest.json`, `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.txt`, `CORRESPONDING_SOURCE_MANIFEST.txt`, `ketcher-3.21.0-indigo-corresponding-source.tar.gz`), and deploys `dist-web/` to `https://jieqianghe.github.io/svguest_ketcher/v3.21/`.
-  4. Verify zero CI warnings, all 8 assets in `state: uploaded`, and HTTP `200` on `https://jieqianghe.github.io/svguest_ketcher/v3.21/manifest.json`.
+- **Workflow**: `.github/workflows/deploy.yml` (`on: release: types: [published]` and `workflow_dispatch`).
+- **GitHub Pages environment**: source is GitHub Actions (`build_type: workflow`), `github-pages` environment allows `main` (`branch`) and `v*` (`tag`).
+- **Versioning convention**: `v<ketcherVersion>-r<revision>` (e.g., `v3.21.0-r3`).
+- **Release checklist**:
+  1. Commit and push changes to `main` after `npm run typecheck && npm run build && npm run test:e2e` pass locally.
+  2. Publish a non-draft Latest Release (`gh release create v3.21.0-rN --target main --latest ...`).
+  3. Verify all 8 assets uploaded and HTTP `200` on `https://jieqianghe.github.io/svguest_ketcher/manifest.json` (and `/v3.21/manifest.json`).

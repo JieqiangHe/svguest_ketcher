@@ -1,4 +1,4 @@
-import { provideEditorInstance, type Ketcher } from 'ketcher-core';
+import { KetSerializer, provideEditorInstance, type Ketcher } from 'ketcher-core';
 import { OPEN_SOURCE_FONT_STACK } from './acsDefaults';
 import type { MacroExportStyle } from './types';
 
@@ -139,6 +139,63 @@ function collectReferencedIds(root: Element): Set<string> {
   return ids;
 }
 
+const LEAF_GRAPHIC_TAGS = new Set([
+  'path',
+  'line',
+  'polyline',
+  'polygon',
+  'rect',
+  'circle',
+  'ellipse',
+  'text',
+  'tspan',
+  'use',
+]);
+
+function isInvisiblePaint(value: string | null | undefined): boolean {
+  if (!value) return true;
+  const v = value.trim().toLowerCase();
+  if (!v || v === 'none' || v === 'transparent') return true;
+  const rgbaMatch = v.match(
+    /^(?:rgba|hsla)\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*([0-9.]+)\s*\)$/,
+  );
+  if (rgbaMatch && parseFloat(rgbaMatch[1]) === 0) return true;
+  return false;
+}
+
+function getInlineStyleProp(el: Element, prop: string): string {
+  const styleAttr = el.getAttribute('style') || '';
+  if (!styleAttr) return '';
+  const re = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i');
+  const m = styleAttr.match(re);
+  return m ? m[1].trim() : '';
+}
+
+function getEffectiveSvgProp(el: Element, prop: string): string {
+  const fromStyle = getInlineStyleProp(el, prop);
+  if (fromStyle) return fromStyle;
+  return (el.getAttribute(prop) || '').trim();
+}
+
+function parseStyleMap(styleAttr: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const decl of styleAttr.split(';')) {
+    const idx = decl.indexOf(':');
+    if (idx === -1) continue;
+    const key = decl.slice(0, idx).trim().toLowerCase();
+    const val = decl.slice(idx + 1).trim();
+    if (!key || !val || key === 'cursor' || key === 'pointer-events') continue;
+    map.set(key, val);
+  }
+  return map;
+}
+
+function serializeStyleMap(map: Map<string, string>): string {
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}:${v}`)
+    .join(';');
+}
+
 function inlineComputedStyles(sourceRoot: Element, cloneRoot: Element): void {
   const srcNodes = [sourceRoot, ...Array.from(sourceRoot.querySelectorAll('*'))];
   const dstNodes = [cloneRoot, ...Array.from(cloneRoot.querySelectorAll('*'))];
@@ -153,30 +210,79 @@ function inlineComputedStyles(sourceRoot: Element, cloneRoot: Element): void {
     }
 
     const cs = window.getComputedStyle(src);
-    const styleParts: string[] = [];
+    const styleMap = parseStyleMap(dst.getAttribute('style') || '');
+    const isBond = src.getAttribute('data-testid') === 'bond';
+    const isLeaf = LEAF_GRAPHIC_TAGS.has(tag);
 
-    for (const prop of INLINED_SVG_STYLE_PROPS) {
-      const val = cs.getPropertyValue(prop).trim();
-      if (!val) continue;
-      if (prop === 'visibility' && val === 'visible') continue;
-      if (prop === 'display' && val === 'inline') continue;
-      if (prop === 'opacity' && val === '1') continue;
-      if (prop === 'fill-opacity' && val === '1') continue;
-      if (prop === 'stroke-opacity' && val === '1') continue;
-      if (prop === 'stroke-dasharray' && val === 'none') continue;
-      if (prop === 'letter-spacing' && val === 'normal') continue;
-      if (prop === 'font-style' && val === 'normal') continue;
+    if (isBond) {
+      const stroke = cs.getPropertyValue('stroke').trim();
+      const strokeWidth = cs.getPropertyValue('stroke-width').trim();
+      const strokeDasharray = cs.getPropertyValue('stroke-dasharray').trim();
+      const strokeLinecap = cs.getPropertyValue('stroke-linecap').trim();
+      const strokeLinejoin = cs.getPropertyValue('stroke-linejoin').trim();
+      const strokeOpacity = cs.getPropertyValue('stroke-opacity').trim();
 
-      if (prop === 'font-family') {
-        const normalized = val.includes('Arimo')
-          ? val
-          : `${OPEN_SOURCE_FONT_STACK}`;
-        styleParts.push(`${prop}:${normalized}`);
-        continue;
+      if (stroke && !isInvisiblePaint(stroke)) {
+        styleMap.set('stroke', stroke);
       }
-
+      if (strokeWidth) {
+        styleMap.set('stroke-width', strokeWidth);
+      }
       if (
-        (prop === 'fill' ||
+        strokeDasharray &&
+        strokeDasharray !== 'none' &&
+        strokeDasharray !== '0' &&
+        strokeDasharray !== '0px'
+      ) {
+        styleMap.set('stroke-dasharray', strokeDasharray);
+      }
+      if (strokeLinecap && strokeLinecap !== 'butt') {
+        styleMap.set('stroke-linecap', strokeLinecap);
+      }
+      if (strokeLinejoin && strokeLinejoin !== 'miter') {
+        styleMap.set('stroke-linejoin', strokeLinejoin);
+      }
+      if (strokeOpacity && strokeOpacity !== '1') {
+        styleMap.set('stroke-opacity', strokeOpacity);
+      }
+      if (tag === 'path') {
+        // Curved backbone/side-chain bonds must never fill closed curves
+        styleMap.set('fill', 'none');
+      }
+    } else {
+      for (const prop of INLINED_SVG_STYLE_PROPS) {
+        const val = cs.getPropertyValue(prop).trim();
+        if (!val) continue;
+        if (prop === 'visibility' && val === 'visible') continue;
+        if (prop === 'display' && val === 'inline') continue;
+        if (prop === 'opacity' && val === '1') continue;
+        if (prop === 'fill-opacity' && val === '1') continue;
+        if (prop === 'stroke-opacity' && val === '1') continue;
+        if (
+          prop === 'stroke-dasharray' &&
+          (val === 'none' || val === '0' || val === '0px')
+        ) {
+          continue;
+        }
+        if (prop === 'letter-spacing' && val === 'normal') continue;
+        if (prop === 'font-style' && val === 'normal') continue;
+
+        if (prop === 'font-family') {
+          if (tag === 'text' || tag === 'tspan') {
+            const normalized = val.includes('Arimo')
+              ? val
+              : `${OPEN_SOURCE_FONT_STACK}`;
+            styleMap.set(prop, normalized);
+          }
+          continue;
+        }
+
+        // Skip pushing inherited black fill / none stroke onto container <g> or <line>
+        if (prop === 'fill' && (!isLeaf || tag === 'line')) continue;
+        if (prop === 'stroke' && !isLeaf) continue;
+
+        if (
+          prop === 'fill' ||
           prop === 'stroke' ||
           prop === 'stroke-width' ||
           prop === 'stroke-linecap' ||
@@ -184,45 +290,68 @@ function inlineComputedStyles(sourceRoot: Element, cloneRoot: Element): void {
           prop === 'font-size' ||
           prop === 'font-weight' ||
           prop === 'text-anchor' ||
-          prop === 'dominant-baseline') &&
-        !dst.hasAttribute(prop)
-      ) {
-        styleParts.push(`${prop}:${val}`);
-      } else if (
-        prop === 'fill-opacity' ||
-        prop === 'stroke-opacity' ||
-        prop === 'stroke-dasharray' ||
-        prop === 'opacity' ||
-        prop === 'visibility' ||
-        prop === 'display'
-      ) {
-        styleParts.push(`${prop}:${val}`);
+          prop === 'dominant-baseline'
+        ) {
+          if (isLeaf && (!dst.hasAttribute(prop) || prop === 'stroke' || prop === 'stroke-width')) {
+            styleMap.set(prop, val);
+          }
+        } else {
+          styleMap.set(prop, val);
+        }
       }
     }
 
-    if (styleParts.length > 0) {
-      const prevStyle = (dst.getAttribute('style') || '')
-        .replace(/\bcursor\s*:[^;]+;?/gi, '')
-        .trim();
-      const merged = prevStyle
-        ? `${prevStyle.replace(/;$/, '')};${styleParts.join(';')}`
-        : styleParts.join(';');
+    const merged = serializeStyleMap(styleMap);
+    if (merged) {
       dst.setAttribute('style', merged);
+    } else {
+      dst.removeAttribute('style');
     }
   }
 }
 
+function isPureTransparentHitArea(el: Element): boolean {
+  if (el.closest('defs, clipPath, mask, symbol')) return false;
+  if (el.getAttribute('data-testid') === 'bond') return false;
+
+  const tag = el.tagName.toLowerCase();
+  const stroke = getEffectiveSvgProp(el, 'stroke');
+  const strokeOpacity = getEffectiveSvgProp(el, 'stroke-opacity');
+  const fill = getEffectiveSvgProp(el, 'fill');
+  const fillOpacity = getEffectiveSvgProp(el, 'fill-opacity');
+
+  const noVisibleStroke = isInvisiblePaint(stroke) || strokeOpacity === '0';
+  const noVisibleFill = isInvisiblePaint(fill) || fillOpacity === '0';
+
+  if (tag === 'line') {
+    // SVG <line> renders only stroke; transparent/none stroke is purely an interactive hit target
+    return noVisibleStroke;
+  }
+  if (tag === 'path' || tag === 'polyline') {
+    return noVisibleStroke && noVisibleFill;
+  }
+  if (tag === 'circle') {
+    // Strip hoverCircleAreaElement (r="1" fill="transparent" stroke-width="10")
+    return noVisibleFill && noVisibleStroke;
+  }
+  return false;
+}
+
 function removeMacromoleculesUiChrome(svg: SVGSVGElement): void {
+  // Note: Do NOT remove `.selection-area` — Ketcher's FlexModePolymerBondRenderer and
+  // SnakeModePolymerBondRenderer assign `class="selection-area"` to visible bond lines/paths.
   const removeSelectors = [
     '#rectangle-selection-area',
     '.dynamic-element',
-    '[data-testid*="selection"]',
-    '[data-testid*="hover"]',
+    '.blinking',
+    '[data-testid*="selection"]:not([data-testid="bond"])',
+    '[data-testid*="hover"]:not([data-testid="bond"])',
     '[data-testid*="attachment-point"]',
-    '.selection-area',
     '.monomer-selection',
     'use[href*="selection"]',
     'use[xlink\\:href*="selection"]',
+    'use[href*="hover"]',
+    'use[xlink\\:href*="hover"]',
   ];
 
   for (const selector of removeSelectors) {
@@ -233,6 +362,24 @@ function removeMacromoleculesUiChrome(svg: SVGSVGElement): void {
     }
   }
 
+  // Strip pure transparent interactive hit-test targets (e.g. stroke="transparent" stroke-width="10")
+  svg.querySelectorAll('line, path, polyline, circle').forEach((el) => {
+    if (isPureTransparentHitArea(el)) {
+      el.remove();
+    }
+  });
+
+  // Remove internal `selection-area` class name from retained visible bond elements
+  svg.querySelectorAll('[data-testid="bond"]').forEach((el) => {
+    el.classList.remove('selection-area');
+    if (el.getAttribute('class') === '') {
+      el.removeAttribute('class');
+    }
+  });
+
+  svg.querySelectorAll('[pointer-events]').forEach((el) => {
+    el.removeAttribute('pointer-events');
+  });
   svg.querySelectorAll('text').forEach((el) => {
     el.removeAttribute('cursor');
   });
@@ -243,7 +390,7 @@ function removeMacromoleculesUiChrome(svg: SVGSVGElement): void {
   });
   svg.querySelectorAll('[style]').forEach((el) => {
     const cleaned = (el.getAttribute('style') || '')
-      .replace(/\bcursor\s*:[^;]+;?/gi, '')
+      .replace(/\b(?:cursor|pointer-events)\s*:[^;]+;?/gi, '')
       .trim();
     if (cleaned) {
       el.setAttribute('style', cleaned);
@@ -421,6 +568,140 @@ async function safeCallString(
   }
 }
 
+/**
+ * Wrapper around `ketcher.getKet()` that works around an upstream Ketcher 3.21.0
+ * bug where `getKet()` passes `this.editor.selection()` (`null`, not `undefined`)
+ * into `KetSerializer.serialize()`, skipping `enableInitiallySelected()` on
+ * hidden micromolecules carried into Macromolecules mode.
+ */
+export async function safeGetKet(ketcher: Ketcher): Promise<string> {
+  try {
+    return await ketcher.getKet();
+  } catch (err) {
+    if (window.isPolymerEditorTurnedOn) {
+      const macroEditor = provideEditorInstance() as
+        | {
+            drawingEntitiesManager?: {
+              micromoleculesHiddenEntities?: { clone: () => unknown };
+            };
+          }
+        | undefined;
+      const manager = macroEditor?.drawingEntitiesManager;
+      const hidden = manager?.micromoleculesHiddenEntities;
+      if (manager && hidden && typeof hidden.clone === 'function') {
+        const ketSerializer = new KetSerializer();
+        return (
+          ketSerializer.serialize as (
+            struct: unknown,
+            drawingEntitiesManager?: unknown,
+          ) => string
+        )(hidden.clone(), manager);
+      }
+    }
+    throw err;
+  }
+}
+
+function isPureWhiteColor(raw: string): boolean {
+  const v = raw.trim().toLowerCase().replace(/\s+/g, '');
+  return (
+    v === '#fff' ||
+    v === '#ffffff' ||
+    v === 'white' ||
+    v === 'rgb(255,255,255)' ||
+    v === 'rgba(255,255,255,1)' ||
+    v === 'rgb(100%,100%,100%)' ||
+    v === 'rgba(100%,100%,100%,1)'
+  );
+}
+
+function parseSvgLength(raw: string | null | undefined): number | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (s.endsWith('%')) return null;
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Strip pure-white full-canvas backdrop rectangles emitted by Cairo/Indigo SVG
+ * renderers while preserving interior atom-label white masks and all vectors.
+ */
+export function stripSvgWhiteBackground(svgText: string): string {
+  if (!svgText || !svgText.includes('<svg') || typeof DOMParser === 'undefined') {
+    return svgText;
+  }
+
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgText, 'image/svg+xml');
+    if (doc.querySelector('parsererror')) {
+      return svgText;
+    }
+    const svgEl = doc.documentElement;
+    if (!svgEl || svgEl.tagName.toLowerCase() !== 'svg') {
+      return svgText;
+    }
+
+    // Strip pure white inline background style on root <svg> if present
+    const rootStyle = svgEl.getAttribute('style') || '';
+    if (rootStyle) {
+      const cleanedRoot = rootStyle
+        .replace(/\bbackground(?:-color)?\s*:\s*(?:#fff(?:fff)?|white|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)|rgb\(\s*100%\s*,\s*100%\s*,\s*100%\s*\))\s*;?/gi, '')
+        .trim();
+      if (cleanedRoot) {
+        svgEl.setAttribute('style', cleanedRoot);
+      } else {
+        svgEl.removeAttribute('style');
+      }
+    }
+
+    // Determine canvas dimensions from viewBox or width/height
+    let canvasW: number | null = null;
+    let canvasH: number | null = null;
+    const vb = (svgEl.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    if (vb.length === 4 && vb.every((n) => Number.isFinite(n)) && vb[2] > 0 && vb[3] > 0) {
+      canvasW = vb[2];
+      canvasH = vb[3];
+    } else {
+      canvasW = parseSvgLength(svgEl.getAttribute('width'));
+      canvasH = parseSvgLength(svgEl.getAttribute('height'));
+    }
+
+    const rects = Array.from(svgEl.querySelectorAll('rect'));
+    for (const rect of rects) {
+      if (rect.closest('defs, clipPath, mask, pattern')) continue;
+
+      const fill = getEffectiveSvgProp(rect, 'fill');
+      if (!isPureWhiteColor(fill)) continue;
+
+      const stroke = getEffectiveSvgProp(rect, 'stroke');
+      if (stroke && !isInvisiblePaint(stroke)) continue;
+
+      const wAttr = (rect.getAttribute('width') || '').trim();
+      const hAttr = (rect.getAttribute('height') || '').trim();
+      const isPercentFull = wAttr === '100%' && hAttr === '100%';
+
+      let isCanvasSized = isPercentFull;
+      if (!isCanvasSized && canvasW && canvasH) {
+        const rw = parseSvgLength(wAttr);
+        const rh = parseSvgLength(hAttr);
+        if (rw !== null && rh !== null && rw >= canvasW * 0.95 && rh >= canvasH * 0.95) {
+          isCanvasSized = true;
+        }
+      }
+
+      if (isCanvasSized) {
+        rect.remove();
+      }
+    }
+
+    return new XMLSerializer().serializeToString(svgEl);
+  } catch {
+    return svgText;
+  }
+}
+
 export async function exportStructureFromKetcher(
   ketcher: Ketcher,
   options: {
@@ -428,7 +709,7 @@ export async function exportStructureFromKetcher(
     macroExportStyle: MacroExportStyle;
   },
 ): Promise<ExportResultPayload> {
-  const ket = await ketcher.getKet();
+  const ket = await safeGetKet(ketcher);
   if (isKetEmpty(ket)) {
     throw new EmptyCanvasError();
   }
@@ -449,7 +730,7 @@ export async function exportStructureFromKetcher(
     const svgBlob = await ketcher.generateImage(ket, {
       outputFormat: 'svg',
     });
-    svg = await svgBlob.text();
+    svg = stripSvgWhiteBackground(await svgBlob.text());
   }
 
   if (!svg || !svg.includes('<svg')) {

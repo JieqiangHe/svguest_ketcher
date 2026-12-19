@@ -3,19 +3,14 @@ import { Editor } from 'ketcher-react';
 import type { Ketcher } from 'ketcher-core';
 import { createStructServiceProvider } from '__struct-service-provider__';
 import { applyAcsDefaultsOnInit, seedInitialAcsSettingsInStorage } from './acsDefaults';
-import {
-  applyKetcherLanguage,
-  getHostStrings,
-  normalizeLang,
-  subscribeKetcherLanguage,
-} from './i18n-host';
+import { applyKetcherLanguage, getHostStrings, normalizeLang } from './i18n-host';
 import { LicenseDrawer } from './LicenseDrawer';
+import { resolveAndLoadQuery } from './moleculeLookup';
 import { loadStructureIntoKetcher } from './structureLoader';
 import { EmptyCanvasError, exportStructureFromKetcher } from './svgExport';
 import type {
-  EditMode,
-  HostHashConfig,
   HostLang,
+  HostLaunchConfig,
   HostTheme,
   IncomingRpcMessage,
   LoadMessage,
@@ -23,14 +18,42 @@ import type {
   OutgoingRpcMessage,
 } from './types';
 
-function parseHashConfig(hash: string): HostHashConfig {
-  const cleaned = hash.startsWith('#') ? hash.slice(1) : hash;
-  const params = new URLSearchParams(cleaned);
-  const nonce = (params.get('nonce') || '').trim();
-  const rawTheme = (params.get('theme') || '').trim().toLowerCase();
+const SVGUEST_HOME_URL = 'https://www.svguest.online';
+
+function parseLaunchConfig(): HostLaunchConfig {
+  if (typeof window === 'undefined') {
+    return { nonce: '', theme: 'dark', lang: 'en', isEmbed: false };
+  }
+
+  const searchParams = new URLSearchParams(window.location.search);
+  const hashRaw = window.location.hash.startsWith('#')
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashParams = new URLSearchParams(hashRaw);
+
+  const getParam = (key: string): string | null =>
+    hashParams.get(key) ?? searchParams.get(key);
+
+  const nonce = (getParam('nonce') || '').trim();
+  const rawTheme = (getParam('theme') || '').trim().toLowerCase();
   const theme: HostTheme = rawTheme === 'light' ? 'light' : 'dark';
-  const lang = normalizeLang(params.get('lang'));
-  return { nonce, theme, lang };
+  const lang = normalizeLang(getParam('lang'));
+
+  const embedParam = (getParam('embed') || '').trim().toLowerCase();
+  let isEmbed = false;
+  if (embedParam === '1' || embedParam === 'true') {
+    isEmbed = true;
+  } else if (embedParam === '0' || embedParam === 'false') {
+    isEmbed = false;
+  } else {
+    try {
+      isEmbed = window.self !== window.top;
+    } catch {
+      isEmbed = true;
+    }
+  }
+
+  return { nonce, theme, lang, isEmbed };
 }
 
 function postToParent(msg: OutgoingRpcMessage): void {
@@ -50,25 +73,91 @@ function normalizeError(err: unknown): string {
   }
 }
 
+function isElementVisible(el: Element): boolean {
+  const htmlEl = el as HTMLElement;
+  if (htmlEl.offsetParent !== null) return true;
+  const rect = htmlEl.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+/**
+ * Returns true if any Ketcher child modal/dialog or our About modal is currently open.
+ */
+function hasOpenInternalDialog(): boolean {
+  if (typeof document === 'undefined') return false;
+  const selectors = [
+    '[role="dialog"]',
+    '[aria-modal="true"]',
+    '.MuiDialog-root',
+    '[class*="Modal-module_modalOverlay"]',
+    '[class*="Dialog-module_dialog"]',
+    '[class*="InfoModal-module_infoModalOverlay"]',
+    '[data-testid$="-modal"]',
+  ];
+  for (const selector of selectors) {
+    const nodes = document.querySelectorAll(selector);
+    for (const node of Array.from(nodes)) {
+      if (isElementVisible(node)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  textarea.style.pointerEvents = 'none';
+  document.body.appendChild(textarea);
+  textarea.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(textarea);
+  if (!ok) {
+    throw new Error('execCommand copy failed');
+  }
+}
+
+function downloadSvgFile(svg: string, filename = 'molecule.svg'): void {
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+type PendingInitTask =
+  | { kind: 'load'; payload: LoadMessage }
+  | { kind: 'load-query'; query: string };
+
 // Seed default ACS settings & open-source font stack before Editor mounts
 seedInitialAcsSettingsInStorage();
 
 export const App: React.FC = () => {
-  const initialConfig = useMemo(
-    () => parseHashConfig(typeof window !== 'undefined' ? window.location.hash : ''),
-    [],
-  );
+  const initialConfig = useMemo(() => parseLaunchConfig(), []);
+  const isEmbed = initialConfig.isEmbed;
 
   const [theme, setTheme] = useState<HostTheme>(initialConfig.theme);
   const [lang, setLang] = useState<HostLang>(initialConfig.lang);
-  const [editMode, setEditMode] = useState<EditMode>('new');
-  const [isMacroMode, setIsMacroMode] = useState<boolean>(false);
-  const [macroExportStyle, setMacroExportStyle] =
-    useState<MacroExportStyle>('monomer');
-  const [quickInput, setQuickInput] = useState<string>('');
+  const [queryInput, setQueryInput] = useState<string>('');
   const [isReady, setIsReady] = useState<boolean>(false);
   const [isBusy, setIsBusy] = useState<boolean>(false);
-  const [licenseOpen, setLicenseOpen] = useState<boolean>(false);
+  const [aboutOpen, setAboutOpen] = useState<boolean>(false);
+  const [indigoVersionDisplay, setIndigoVersionDisplay] = useState<string>(
+    __SVGUEST_INDIGO_VERSION__,
+  );
   const [toast, setToast] = useState<{ kind: 'info' | 'error'; text: string } | null>(
     null,
   );
@@ -76,14 +165,11 @@ export const App: React.FC = () => {
   const nonceRef = useRef<string>(initialConfig.nonce);
   const ketcherRef = useRef<Ketcher | null>(null);
   const indigoVersionRef = useRef<string>(__SVGUEST_INDIGO_VERSION__);
-  const isMacroRef = useRef<boolean>(false);
-  const macroStyleRef = useRef<MacroExportStyle>('monomer');
   const langRef = useRef<HostLang>(initialConfig.lang);
-  const pendingLoadRef = useRef<LoadMessage | null>(null);
+  const pendingInitTasksRef = useRef<PendingInitTask[]>([]);
+  const opQueueRef = useRef<Promise<void>>(Promise.resolve());
   const toastTimerRef = useRef<number | null>(null);
 
-  isMacroRef.current = isMacroMode;
-  macroStyleRef.current = macroExportStyle;
   langRef.current = lang;
 
   const strings = useMemo(() => getHostStrings(lang), [lang]);
@@ -96,21 +182,15 @@ export const App: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, 3600);
+    }, 3200);
   }, []);
 
   const structServiceProvider = useMemo(() => createStructServiceProvider(), []);
 
-  // Apply initial language & sync if user changes language inside Ketcher Settings
+  // One-way language sync from host (?lang=, hash, load, set-lang) to Ketcher i18n
   useEffect(() => {
     void applyKetcherLanguage(lang);
   }, [lang]);
-
-  useEffect(() => {
-    return subscribeKetcherLanguage((nextLang) => {
-      setLang((prev) => (prev === nextLang ? prev : nextLang));
-    });
-  }, []);
 
   // Sync theme attribute on root element
   useEffect(() => {
@@ -120,7 +200,7 @@ export const App: React.FC = () => {
   // Listen to location.hash updates for theme/lang/nonce
   useEffect(() => {
     const onHashChange = () => {
-      const next = parseHashConfig(window.location.hash);
+      const next = parseLaunchConfig();
       if (next.nonce && !nonceRef.current) {
         nonceRef.current = next.nonce;
       }
@@ -135,157 +215,280 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Intercept `window.isPolymerEditorTurnedOn` so host bar reacts immediately
-  // when toggling between Small Molecules and Macromolecules mode.
-  useEffect(() => {
-    let currentValue = Boolean(window.isPolymerEditorTurnedOn);
-    setIsMacroMode(currentValue);
-
-    const existingDesc = Object.getOwnPropertyDescriptor(
-      window,
-      'isPolymerEditorTurnedOn',
-    );
-    if (existingDesc && !existingDesc.configurable) {
-      return;
-    }
-
-    Object.defineProperty(window, 'isPolymerEditorTurnedOn', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        return currentValue;
-      },
-      set(val: unknown) {
-        const boolVal = Boolean(val);
-        currentValue = boolVal;
-        setIsMacroMode(boolVal);
-      },
-    });
-
-    return () => {
-      try {
-        delete (window as unknown as Record<string, unknown>).isPolymerEditorTurnedOn;
-        window.isPolymerEditorTurnedOn = currentValue;
-      } catch {
-        // Ignore cleanup errors
-      }
-    };
+  const enqueueOp = useCallback((task: () => Promise<void>): Promise<void> => {
+    const next = opQueueRef.current.then(task, task);
+    opQueueRef.current = next.catch(() => {});
+    return next;
   }, []);
 
-  const executeLoadPayload = useCallback(
-    async (ketcher: Ketcher, payload: LoadMessage) => {
-      if (payload.editMode === 'edit' || payload.editMode === 'new') {
-        setEditMode(payload.editMode);
-      }
-      if (payload.theme === 'dark' || payload.theme === 'light') {
-        setTheme(payload.theme);
-      }
-      if (payload.lang) {
-        setLang(normalizeLang(payload.lang));
-      }
-
-      const content =
-        payload.ket ??
-        payload.molfile ??
-        payload.smiles ??
-        payload.helm ??
-        payload.fasta ??
-        '';
-
-      setIsBusy(true);
-      try {
-        await loadStructureIntoKetcher(ketcher, content);
-      } catch (err) {
-        const message = normalizeError(err);
-        showToast(`${getHostStrings(langRef.current).loadFailedPrefix}${message}`, 'error');
-        postToParent({
-          type: 'svguest:ketcher:error',
-          nonce: nonceRef.current,
-          message,
-        });
-      } finally {
-        setIsBusy(false);
-      }
-    },
-    [showToast],
-  );
-
-  const handleExport = useCallback(
-    async (overrideStyle?: MacroExportStyle) => {
-      const ketcher = ketcherRef.current;
-      if (!ketcher) return;
-
-      const style = overrideStyle ?? macroStyleRef.current;
-      setIsBusy(true);
-      try {
-        const result = await exportStructureFromKetcher(ketcher, {
-          isMacroMode: isMacroRef.current,
-          macroExportStyle: style,
-        });
-
-        postToParent({
-          type: 'svguest:ketcher:result',
-          nonce: nonceRef.current,
-          svg: result.svg,
-          ket: result.ket,
-          smiles: result.smiles,
-          molfile: result.molfile,
-          isMacro: result.isMacro,
-        });
-      } catch (err) {
-        if (err instanceof EmptyCanvasError) {
-          showToast(getHostStrings(langRef.current).emptyCanvasToast, 'error');
+  const executeQueryLoad = useCallback(
+    (ketcher: Ketcher, rawQuery: string, notifyParentStatus: boolean) =>
+      enqueueOp(async () => {
+        const query = rawQuery.trim();
+        if (!query) {
+          const message = getHostStrings(langRef.current).emptyQueryToast;
+          if (!isEmbed) {
+            showToast(message, 'error');
+          }
+          if (notifyParentStatus) {
+            postToParent({
+              type: 'svguest:ketcher:load-status',
+              nonce: nonceRef.current,
+              status: 'error',
+              ok: false,
+              query,
+              message,
+            });
+          }
           return;
         }
-        const message = normalizeError(err);
-        showToast(
-          `${getHostStrings(langRef.current).exportFailedPrefix}${message}`,
-          'error',
-        );
-        postToParent({
-          type: 'svguest:ketcher:error',
-          nonce: nonceRef.current,
-          message,
-        });
-      } finally {
-        setIsBusy(false);
-      }
-    },
-    [showToast],
+
+        if (notifyParentStatus) {
+          postToParent({
+            type: 'svguest:ketcher:load-status',
+            nonce: nonceRef.current,
+            status: 'loading',
+            ok: true,
+            query,
+          });
+        }
+
+        setIsBusy(true);
+        try {
+          const result = await resolveAndLoadQuery(ketcher, query);
+          if (!isEmbed) {
+            const label = result.matchedName
+              ? `${getHostStrings(langRef.current).loadedToast} (${result.matchedName})`
+              : getHostStrings(langRef.current).loadedToast;
+            showToast(label, 'info');
+          }
+          if (notifyParentStatus) {
+            postToParent({
+              type: 'svguest:ketcher:load-status',
+              nonce: nonceRef.current,
+              status: 'loaded',
+              ok: true,
+              query,
+              source: result.source,
+              matchedName: result.matchedName,
+            });
+          }
+        } catch (err) {
+          const message = normalizeError(err);
+          if (!isEmbed) {
+            showToast(
+              `${getHostStrings(langRef.current).loadFailedPrefix}${message}`,
+              'error',
+            );
+          }
+          if (notifyParentStatus) {
+            postToParent({
+              type: 'svguest:ketcher:load-status',
+              nonce: nonceRef.current,
+              status: 'error',
+              ok: false,
+              query,
+              message,
+            });
+          }
+          postToParent({
+            type: 'svguest:ketcher:error',
+            nonce: nonceRef.current,
+            message,
+          });
+        } finally {
+          setIsBusy(false);
+        }
+      }),
+    [enqueueOp, isEmbed, showToast],
   );
 
-  const handleCancel = useCallback(() => {
-    postToParent({
-      type: 'svguest:ketcher:cancel',
-      nonce: nonceRef.current,
-    });
-  }, []);
+  const executeLoadPayload = useCallback(
+    (ketcher: Ketcher, payload: LoadMessage) =>
+      enqueueOp(async () => {
+        if (payload.theme === 'dark' || payload.theme === 'light') {
+          setTheme(payload.theme);
+        }
+        if (payload.lang) {
+          setLang(normalizeLang(payload.lang));
+        }
 
-  const handleQuickLoad = useCallback(async () => {
+        if (typeof payload.query === 'string' && payload.query.trim()) {
+          const query = payload.query.trim();
+          setIsBusy(true);
+          try {
+            const result = await resolveAndLoadQuery(ketcher, query);
+            postToParent({
+              type: 'svguest:ketcher:load-status',
+              nonce: nonceRef.current,
+              status: 'loaded',
+              ok: true,
+              query,
+              source: result.source,
+              matchedName: result.matchedName,
+            });
+          } catch (err) {
+            const message = normalizeError(err);
+            postToParent({
+              type: 'svguest:ketcher:load-status',
+              nonce: nonceRef.current,
+              status: 'error',
+              ok: false,
+              query,
+              message,
+            });
+            postToParent({
+              type: 'svguest:ketcher:error',
+              nonce: nonceRef.current,
+              message,
+            });
+          } finally {
+            setIsBusy(false);
+          }
+          return;
+        }
+
+        const content =
+          payload.ket ??
+          payload.molfile ??
+          payload.smiles ??
+          payload.helm ??
+          payload.fasta ??
+          '';
+
+        setIsBusy(true);
+        try {
+          await loadStructureIntoKetcher(ketcher, content);
+        } catch (err) {
+          const message = normalizeError(err);
+          showToast(
+            `${getHostStrings(langRef.current).loadFailedPrefix}${message}`,
+            'error',
+          );
+          postToParent({
+            type: 'svguest:ketcher:error',
+            nonce: nonceRef.current,
+            message,
+          });
+        } finally {
+          setIsBusy(false);
+        }
+      }),
+    [enqueueOp, showToast],
+  );
+
+  const handleExportToParent = useCallback(
+    (overrideStyle?: MacroExportStyle) =>
+      enqueueOp(async () => {
+        const ketcher = ketcherRef.current;
+        if (!ketcher) return;
+
+        const style: MacroExportStyle = overrideStyle ?? 'monomer';
+        setIsBusy(true);
+        try {
+          const result = await exportStructureFromKetcher(ketcher, {
+            isMacroMode: Boolean(window.isPolymerEditorTurnedOn),
+            macroExportStyle: style,
+          });
+
+          postToParent({
+            type: 'svguest:ketcher:result',
+            nonce: nonceRef.current,
+            svg: result.svg,
+            ket: result.ket,
+            smiles: result.smiles,
+            molfile: result.molfile,
+            isMacro: result.isMacro,
+          });
+        } catch (err) {
+          if (err instanceof EmptyCanvasError) {
+            showToast(getHostStrings(langRef.current).emptyCanvasToast, 'error');
+            return;
+          }
+          const message = normalizeError(err);
+          showToast(
+            `${getHostStrings(langRef.current).exportFailedPrefix}${message}`,
+            'error',
+          );
+          postToParent({
+            type: 'svguest:ketcher:error',
+            nonce: nonceRef.current,
+            message,
+          });
+        } finally {
+          setIsBusy(false);
+        }
+      }),
+    [enqueueOp, showToast],
+  );
+
+  const handleStandaloneCopySvg = useCallback(
+    () =>
+      enqueueOp(async () => {
+        const ketcher = ketcherRef.current;
+        if (!ketcher) return;
+        setIsBusy(true);
+        try {
+          const result = await exportStructureFromKetcher(ketcher, {
+            isMacroMode: Boolean(window.isPolymerEditorTurnedOn),
+            macroExportStyle: 'monomer',
+          });
+          try {
+            await copyTextToClipboard(result.svg);
+            showToast(getHostStrings(langRef.current).copiedSvgToast, 'info');
+          } catch {
+            showToast(getHostStrings(langRef.current).copySvgFailedToast, 'error');
+          }
+        } catch (err) {
+          if (err instanceof EmptyCanvasError) {
+            showToast(getHostStrings(langRef.current).emptyCanvasToast, 'error');
+            return;
+          }
+          showToast(
+            `${getHostStrings(langRef.current).exportFailedPrefix}${normalizeError(err)}`,
+            'error',
+          );
+        } finally {
+          setIsBusy(false);
+        }
+      }),
+    [enqueueOp, showToast],
+  );
+
+  const handleStandaloneDownloadSvg = useCallback(
+    () =>
+      enqueueOp(async () => {
+        const ketcher = ketcherRef.current;
+        if (!ketcher) return;
+        setIsBusy(true);
+        try {
+          const result = await exportStructureFromKetcher(ketcher, {
+            isMacroMode: Boolean(window.isPolymerEditorTurnedOn),
+            macroExportStyle: 'monomer',
+          });
+          downloadSvgFile(result.svg, 'molecule.svg');
+          showToast(getHostStrings(langRef.current).downloadedSvgToast, 'info');
+        } catch (err) {
+          if (err instanceof EmptyCanvasError) {
+            showToast(getHostStrings(langRef.current).emptyCanvasToast, 'error');
+            return;
+          }
+          showToast(
+            `${getHostStrings(langRef.current).exportFailedPrefix}${normalizeError(err)}`,
+            'error',
+          );
+        } finally {
+          setIsBusy(false);
+        }
+      }),
+    [enqueueOp, showToast],
+  );
+
+  const handleStandaloneQuerySubmit = useCallback(() => {
     const ketcher = ketcherRef.current;
     if (!ketcher) return;
-    const raw = quickInput.trim();
-    if (!raw) {
-      showToast(strings.emptyPasteToast, 'error');
-      return;
-    }
-
-    setIsBusy(true);
-    try {
-      await loadStructureIntoKetcher(ketcher, raw);
-      showToast(strings.loadedToast, 'info');
-    } catch (err) {
-      const message = normalizeError(err);
-      showToast(`${strings.loadFailedPrefix}${message}`, 'error');
-      postToParent({
-        type: 'svguest:ketcher:error',
-        nonce: nonceRef.current,
-        message,
-      });
-    } finally {
-      setIsBusy(false);
-    }
-  }, [quickInput, showToast, strings]);
+    void executeQueryLoad(ketcher, queryInput, false);
+  }, [executeQueryLoad, queryInput]);
 
   // Strict nonce-validated postMessage bridge
   useEffect(() => {
@@ -294,13 +497,21 @@ export const App: React.FC = () => {
       if (!data || typeof data !== 'object' || typeof data.type !== 'string') {
         return;
       }
-      if (!data.type.startsWith('svguest:ketcher:')) {
+
+      const rawType = data.type;
+      const isSupportedType =
+        rawType.startsWith('svguest:ketcher:') ||
+        rawType === 'set-lang' ||
+        rawType === 'load-query' ||
+        rawType === 'request-export';
+
+      if (!isSupportedType) {
         return;
       }
 
       const incomingNonce = typeof data.nonce === 'string' ? data.nonce.trim() : '';
 
-      // Support srcdoc initial handshake: if no nonce was provided in location.hash,
+      // Support srcdoc initial handshake: if no nonce was provided in URL/hash,
       // bind the first incoming non-empty nonce from parent.
       if (!nonceRef.current && incomingNonce) {
         nonceRef.current = incomingNonce;
@@ -316,38 +527,70 @@ export const App: React.FC = () => {
         }
       }
 
-      // Enforce strict nonce match once bound (or when hash provided a nonce)
+      // Enforce strict nonce match once bound (or when URL/hash provided a nonce)
       if (!nonceRef.current || incomingNonce !== nonceRef.current) {
         return;
       }
 
-      if (data.type === 'svguest:ketcher:load') {
+      if (rawType === 'svguest:ketcher:set-lang' || rawType === 'set-lang') {
+        const msg = data as { lang?: HostLang | 'zh-CN' };
+        if (msg.lang) {
+          setLang(normalizeLang(msg.lang));
+        }
+        return;
+      }
+
+      if (rawType === 'svguest:ketcher:load-query' || rawType === 'load-query') {
+        const msg = data as { query?: string };
+        const query = typeof msg.query === 'string' ? msg.query : '';
+        if (ketcherRef.current) {
+          void executeQueryLoad(ketcherRef.current, query, true);
+        } else {
+          pendingInitTasksRef.current.push({ kind: 'load-query', query });
+        }
+        return;
+      }
+
+      if (rawType === 'svguest:ketcher:load') {
         const msg = data as LoadMessage;
         if (ketcherRef.current) {
           void executeLoadPayload(ketcherRef.current, msg);
         } else {
-          pendingLoadRef.current = msg;
+          pendingInitTasksRef.current.push({ kind: 'load', payload: msg });
         }
-      } else if (data.type === 'svguest:ketcher:export') {
-        void handleExport(data.macroExportStyle);
+        return;
+      }
+
+      if (
+        rawType === 'svguest:ketcher:export' ||
+        rawType === 'svguest:ketcher:request-export' ||
+        rawType === 'request-export'
+      ) {
+        const msg = data as { macroExportStyle?: MacroExportStyle };
+        void handleExportToParent(msg.macroExportStyle);
       }
     };
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [executeLoadPayload, handleExport]);
+  }, [executeLoadPayload, executeQueryLoad, handleExportToParent]);
 
-  // Global Ctrl/Cmd + Enter shortcut for Insert / Update
+  // Embed mode Cmd/Ctrl + Enter shortcut (only when no internal child modal/dialog is open).
+  // Deliberately never intercepts Escape so Ketcher's native Escape behavior stays intact.
   useEffect(() => {
+    if (!isEmbed) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        if (hasOpenInternalDialog()) {
+          return;
+        }
         event.preventDefault();
-        void handleExport();
+        void handleExportToParent();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleExport]);
+  }, [handleExportToParent, isEmbed]);
 
   const handleKetcherInit = useCallback(
     async (ketcher: Ketcher) => {
@@ -367,6 +610,7 @@ export const App: React.FC = () => {
         // Fallback to pinned version constant
       }
       indigoVersionRef.current = indigoVersion;
+      setIndigoVersionDisplay(indigoVersion);
       setIsReady(true);
 
       // Expose `window.Miew` without blocking initial startup (stays in lazy chunk in web build)
@@ -381,10 +625,13 @@ export const App: React.FC = () => {
           // Will still be exposed via miew-react-bridge when 3D Viewer opens
         });
 
-      if (pendingLoadRef.current) {
-        const queued = pendingLoadRef.current;
-        pendingLoadRef.current = null;
-        await executeLoadPayload(ketcher, queued);
+      const queued = pendingInitTasksRef.current.splice(0);
+      for (const task of queued) {
+        if (task.kind === 'load') {
+          await executeLoadPayload(ketcher, task.payload);
+        } else {
+          await executeQueryLoad(ketcher, task.query, true);
+        }
       }
 
       postToParent({
@@ -396,7 +643,7 @@ export const App: React.FC = () => {
         mode: __SVGUEST_BUILD_MODE__,
       });
     },
-    [executeLoadPayload],
+    [executeLoadPayload, executeQueryLoad],
   );
 
   const handleEditorError = useCallback(
@@ -411,115 +658,86 @@ export const App: React.FC = () => {
     [showToast],
   );
 
-  const toggleLang = useCallback(() => {
-    setLang((prev) => (prev === 'zh' ? 'en' : 'zh'));
-  }, []);
-
   return (
-    <div className={`svk-shell svk-theme-${theme}`} data-testid="svk-shell">
-      <header className="svk-host-bar" data-testid="svk-host-bar">
-        <div className="svk-bar-left">
-          <div className="svk-paste-group">
-            <input
-              type="text"
-              className="svk-paste-input"
-              value={quickInput}
-              onChange={(e) => setQuickInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleQuickLoad();
-                }
-              }}
-              placeholder={strings.pastePlaceholder}
-              aria-label={strings.pastePlaceholder}
-              disabled={!isReady || isBusy}
-              data-testid="quick-paste-input"
-            />
-            <button
-              type="button"
-              className="svk-btn svk-btn-secondary"
-              onClick={() => void handleQuickLoad()}
-              disabled={!isReady || isBusy}
-              data-testid="quick-paste-load"
-            >
-              {isBusy ? strings.loadingLabel : strings.loadButton}
-            </button>
-          </div>
-
-          {isMacroMode && (
-            <div
-              className="svk-macro-style-group"
-              role="group"
-              aria-label={strings.macroExportLabel}
-              data-testid="macro-export-style-selector"
-            >
-              <span className="svk-macro-label">{strings.macroExportLabel}</span>
+    <div
+      className={`svk-shell ${isEmbed ? 'svk-embed' : 'svk-standalone'}`}
+      data-testid="svk-shell"
+      data-mode={isEmbed ? 'embed' : 'standalone'}
+    >
+      {!isEmbed && (
+        <header className="svk-standalone-bar" data-testid="svk-standalone-bar">
+          <div className="svk-bar-left">
+            <span className="svk-brand-label" data-testid="standalone-title">
+              {strings.standaloneTitle}
+            </span>
+            <div className="svk-query-group">
+              <input
+                type="text"
+                className="svk-query-input"
+                value={queryInput}
+                onChange={(e) => setQueryInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleStandaloneQuerySubmit();
+                  }
+                }}
+                placeholder={strings.queryPlaceholder}
+                aria-label={strings.queryPlaceholder}
+                disabled={!isReady || isBusy}
+                data-testid="standalone-query-input"
+              />
               <button
                 type="button"
-                className={`svk-seg-btn ${macroExportStyle === 'monomer' ? 'is-active' : ''}`}
-                onClick={() => setMacroExportStyle('monomer')}
-                data-testid="macro-style-monomer"
+                className="svk-ctrl-btn"
+                onClick={handleStandaloneQuerySubmit}
+                disabled={!isReady || isBusy}
+                data-testid="standalone-load-btn"
               >
-                {strings.macroMonomerSvg}
-              </button>
-              <button
-                type="button"
-                className={`svk-seg-btn ${macroExportStyle === 'chemical' ? 'is-active' : ''}`}
-                onClick={() => setMacroExportStyle('chemical')}
-                data-testid="macro-style-chemical"
-              >
-                {strings.macroChemicalSvg}
+                {isBusy ? strings.loadingLabel : strings.loadButton}
               </button>
             </div>
-          )}
-        </div>
+          </div>
 
-        <div className="svk-bar-right">
-          <button
-            type="button"
-            className="svk-btn svk-btn-ghost svk-btn-lang"
-            onClick={toggleLang}
-            title={strings.langToggleTitle}
-            data-testid="host-lang-toggle"
-          >
-            {strings.langToggleLabel}
-          </button>
-
-          <button
-            type="button"
-            className="svk-btn svk-btn-ghost"
-            onClick={() => setLicenseOpen(true)}
-            data-testid="host-licenses-btn"
-          >
-            {strings.licensesButton}
-          </button>
-
-          <button
-            type="button"
-            className="svk-btn svk-btn-secondary"
-            onClick={handleCancel}
-            data-testid="host-cancel-btn"
-          >
-            {strings.cancelButton}
-          </button>
-
-          <button
-            type="button"
-            className="svk-btn svk-btn-primary"
-            onClick={() => void handleExport()}
-            disabled={!isReady || isBusy}
-            title={strings.shortcutHint}
-            data-testid="host-submit-btn"
-          >
-            {isBusy
-              ? strings.exportingLabel
-              : editMode === 'edit'
-                ? strings.updateButton
-                : strings.insertButton}
-          </button>
-        </div>
-      </header>
+          <div className="svk-bar-right">
+            <button
+              type="button"
+              className="svk-ctrl-btn"
+              onClick={() => void handleStandaloneCopySvg()}
+              disabled={!isReady || isBusy}
+              data-testid="standalone-copy-svg"
+            >
+              {strings.copySvgButton}
+            </button>
+            <button
+              type="button"
+              className="svk-ctrl-btn"
+              onClick={() => void handleStandaloneDownloadSvg()}
+              disabled={!isReady || isBusy}
+              data-testid="standalone-download-svg"
+            >
+              {strings.downloadSvgButton}
+            </button>
+            <a
+              href={SVGUEST_HOME_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="svk-ctrl-link svk-ctrl-ghost"
+              data-testid="standalone-svguest-link"
+            >
+              {strings.svguestLinkLabel}
+            </a>
+            <button
+              type="button"
+              className="svk-ctrl-btn svk-ctrl-ghost"
+              onClick={() => setAboutOpen(true)}
+              data-testid="standalone-about-btn"
+            >
+              {strings.aboutButton}
+            </button>
+          </div>
+        </header>
+      )}
 
       <main className="svk-editor-stage" data-testid="svk-editor-stage">
         <Editor
@@ -541,11 +759,14 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      <LicenseDrawer
-        open={licenseOpen}
-        onClose={() => setLicenseOpen(false)}
-        strings={strings}
-      />
+      {!isEmbed && (
+        <LicenseDrawer
+          open={aboutOpen}
+          onClose={() => setAboutOpen(false)}
+          strings={strings}
+          indigoVersion={indigoVersionDisplay}
+        />
+      )}
     </div>
   );
 };

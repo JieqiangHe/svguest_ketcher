@@ -2,92 +2,91 @@ import { i18n } from 'ketcher-react';
 import type { HostLang } from './types';
 
 export interface HostStrings {
-  pastePlaceholder: string;
+  standaloneTitle: string;
+  queryPlaceholder: string;
   loadButton: string;
   loadingLabel: string;
-  macroExportLabel: string;
-  macroMonomerSvg: string;
-  macroChemicalSvg: string;
-  insertButton: string;
-  updateButton: string;
-  exportingLabel: string;
-  cancelButton: string;
-  licensesButton: string;
-  langToggleLabel: string;
-  langToggleTitle: string;
+  copySvgButton: string;
+  downloadSvgButton: string;
+  svguestLinkLabel: string;
+  aboutButton: string;
   emptyCanvasToast: string;
-  emptyPasteToast: string;
+  emptyQueryToast: string;
   loadedToast: string;
+  copiedSvgToast: string;
+  copySvgFailedToast: string;
+  downloadedSvgToast: string;
   loadFailedPrefix: string;
   exportFailedPrefix: string;
-  drawerTitle: string;
-  drawerSubtitle: string;
-  drawerClose: string;
-  drawerCorrespondingSource: string;
-  drawerTabNotice: string;
-  drawerTabApache: string;
-  drawerTabThirdParty: string;
-  shortcutHint: string;
+  aboutTitle: string;
+  aboutSummary: string;
+  aboutCredits: string;
+  aboutLicenseLine: string;
+  aboutReleasesLabel: string;
+  aboutClose: string;
+  aboutTabNotice: string;
+  aboutTabApache: string;
+  aboutTabThirdParty: string;
 }
 
 const EN_STRINGS: HostStrings = {
-  pastePlaceholder: 'Paste SMILES / InChI / Molfile / FASTA / HELM…',
+  standaloneTitle: 'Draw molecule',
+  queryPlaceholder: 'SMILES, name or CAS',
   loadButton: 'Load',
-  loadingLabel: 'Loading…',
-  macroExportLabel: 'Export:',
-  macroMonomerSvg: 'Monomer / Ribbon SVG',
-  macroChemicalSvg: 'Chemical Structure SVG',
-  insertButton: 'Insert into Canvas',
-  updateButton: 'Update Structure',
-  exportingLabel: 'Exporting…',
-  cancelButton: 'Cancel',
-  licensesButton: 'ⓘ Licenses',
-  langToggleLabel: '中文',
-  langToggleTitle: 'Switch UI language to Simplified Chinese',
-  emptyCanvasToast: 'Canvas is empty. Draw or load a structure before exporting.',
-  emptyPasteToast: 'Enter a SMILES, InChI, Molfile, FASTA, or HELM string first.',
+  loadingLabel: 'Loading...',
+  copySvgButton: 'Copy SVG',
+  downloadSvgButton: 'Download SVG',
+  svguestLinkLabel: 'svguest',
+  aboutButton: 'About',
+  emptyCanvasToast: 'Canvas is empty. Draw or load a structure first.',
+  emptyQueryToast: 'Enter a SMILES, chemical name, or CAS number first.',
   loadedToast: 'Structure loaded.',
+  copiedSvgToast: 'SVG copied to clipboard.',
+  copySvgFailedToast: 'Clipboard write failed. Use Download SVG instead.',
+  downloadedSvgToast: 'SVG downloaded.',
   loadFailedPrefix: 'Failed to load structure: ',
   exportFailedPrefix: 'Failed to export structure: ',
-  drawerTitle: 'Open-Source Licenses & Legal Notices',
-  drawerSubtitle:
-    'Independent Apache-2.0 sandboxed integration of EPAM Ketcher & Indigo for svguest (not affiliated with or endorsed by EPAM Systems, Inc.).',
-  drawerClose: 'Close',
-  drawerCorrespondingSource: 'Corresponding Source Archives (GitHub Releases)',
-  drawerTabNotice: 'NOTICE & Modifications',
-  drawerTabApache: 'Apache-2.0 License',
-  drawerTabThirdParty: 'Third-Party Licenses',
-  shortcutHint: 'Ctrl/Cmd + Enter',
+  aboutTitle: 'About svguest_ketcher',
+  aboutSummary:
+    'Independent Apache-2.0 chemical and macromolecular drawing module for svguest (not affiliated with or endorsed by EPAM Systems, Inc.).',
+  aboutCredits:
+    'Built on open-source EPAM Life Sciences Ketcher, Indigo, Miew, and Cairo integration.',
+  aboutLicenseLine: 'License: Apache-2.0',
+  aboutReleasesLabel: 'Releases and Corresponding Source',
+  aboutClose: 'Close',
+  aboutTabNotice: 'NOTICE',
+  aboutTabApache: 'Apache-2.0',
+  aboutTabThirdParty: 'Third-Party',
 };
 
 const ZH_STRINGS: HostStrings = {
-  pastePlaceholder: '粘贴 SMILES / InChI / Molfile / FASTA / HELM…',
-  loadButton: '加载',
-  loadingLabel: '加载中…',
-  macroExportLabel: '导出样式：',
-  macroMonomerSvg: '单体 / 序列 SVG',
-  macroChemicalSvg: '化学结构 SVG',
-  insertButton: '插入画布',
-  updateButton: '更新结构',
-  exportingLabel: '导出中…',
-  cancelButton: '取消',
-  licensesButton: 'ⓘ 开源许可',
-  langToggleLabel: 'EN',
-  langToggleTitle: '切换界面语言为 English',
+  standaloneTitle: 'Draw molecule',
+  queryPlaceholder: 'SMILES, name or CAS',
+  loadButton: 'Load',
+  loadingLabel: 'Loading...',
+  copySvgButton: 'Copy SVG',
+  downloadSvgButton: 'Download SVG',
+  svguestLinkLabel: 'svguest',
+  aboutButton: 'About',
   emptyCanvasToast: '画布为空，请先绘制或加载结构后再导出。',
-  emptyPasteToast: '请先输入 SMILES、InChI、Molfile、FASTA 或 HELM 字符串。',
+  emptyQueryToast: '请先输入 SMILES、名称或 CAS 号。',
   loadedToast: '结构已加载。',
+  copiedSvgToast: 'SVG 已复制到剪贴板。',
+  copySvgFailedToast: '无法写入剪贴板，请使用 Download SVG。',
+  downloadedSvgToast: 'SVG 已下载。',
   loadFailedPrefix: '加载结构失败：',
   exportFailedPrefix: '导出结构失败：',
-  drawerTitle: '开源许可与法律声明',
-  drawerSubtitle:
-    '本项目为面向 svguest 的独立 Apache-2.0 沙盒集成（基于 EPAM Ketcher 与 Indigo，与 EPAM Systems, Inc. 无关联亦未获其背书）。',
-  drawerClose: '关闭',
-  drawerCorrespondingSource: '对应源代码归档（GitHub Releases）',
-  drawerTabNotice: 'NOTICE 与修改声明',
-  drawerTabApache: 'Apache-2.0 许可证',
-  drawerTabThirdParty: '第三方开源许可',
-  shortcutHint: 'Ctrl/Cmd + Enter',
+  aboutTitle: '关于 svguest_ketcher',
+  aboutSummary:
+    '面向 svguest 的独立 Apache-2.0 化学与大分子绘图模块（与 EPAM Systems, Inc. 无关联亦未获其背书）。',
+  aboutCredits:
+    '基于 EPAM Life Sciences 开源的 Ketcher、Indigo、Miew 与 Cairo 集成构建。',
+  aboutLicenseLine: '开源许可：Apache-2.0',
+  aboutReleasesLabel: 'GitHub Releases 与对应源码归档',
+  aboutClose: '关闭',
+  aboutTabNotice: 'NOTICE 声明',
+  aboutTabApache: 'Apache-2.0',
+  aboutTabThirdParty: '第三方许可',
 };
 
 export function normalizeLang(raw: string | undefined | null): HostLang {
@@ -117,19 +116,4 @@ export async function applyKetcherLanguage(lang: HostLang): Promise<void> {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = target;
   }
-}
-
-export function subscribeKetcherLanguage(
-  onChange: (lang: HostLang) => void,
-): () => void {
-  if (!i18n || typeof i18n.on !== 'function') {
-    return () => {};
-  }
-  const handler = (lng: string) => {
-    onChange(normalizeLang(lng));
-  };
-  i18n.on('languageChanged', handler);
-  return () => {
-    i18n.off('languageChanged', handler);
-  };
 }

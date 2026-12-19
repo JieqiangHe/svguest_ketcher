@@ -7,7 +7,7 @@ import type { Plugin, UserConfig } from 'vite';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = __dirname;
 
-export const RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r2';
+export const RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r3';
 export const KETCHER_VERSION = '3.21.0';
 export const INDIGO_VERSION = '1.49.0';
 

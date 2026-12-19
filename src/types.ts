@@ -5,11 +5,13 @@ export type HostLang = 'en' | 'zh';
 export type EditMode = 'new' | 'edit';
 export type MacroExportStyle = 'monomer' | 'chemical';
 export type BuildMode = 'web' | 'offline-plugin';
+export type QueryLoadSource = 'builtin' | 'indigo' | 'pubchem';
 
-export interface HostHashConfig {
+export interface HostLaunchConfig {
   nonce: string;
   theme: HostTheme;
   lang: HostLang;
+  isEmbed: boolean;
 }
 
 export interface ReadyMessage {
@@ -29,15 +31,39 @@ export interface LoadMessage {
   smiles?: string;
   helm?: string;
   fasta?: string;
+  query?: string;
   editMode?: EditMode;
   theme?: HostTheme;
   lang?: HostLang | 'zh-CN';
 }
 
+export interface LoadQueryMessage {
+  type: 'svguest:ketcher:load-query' | 'load-query';
+  nonce: string;
+  query: string;
+}
+
+export interface SetLangMessage {
+  type: 'svguest:ketcher:set-lang' | 'set-lang';
+  nonce: string;
+  lang: HostLang | 'zh-CN';
+}
+
 export interface ExportMessage {
-  type: 'svguest:ketcher:export';
+  type: 'svguest:ketcher:export' | 'svguest:ketcher:request-export' | 'request-export';
   nonce: string;
   macroExportStyle?: MacroExportStyle;
+}
+
+export interface LoadStatusMessage {
+  type: 'svguest:ketcher:load-status';
+  nonce: string;
+  status: 'loading' | 'loaded' | 'error';
+  ok: boolean;
+  query: string;
+  source?: QueryLoadSource;
+  matchedName?: string;
+  message?: string;
 }
 
 export interface ResultMessage {
@@ -61,9 +87,15 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type IncomingRpcMessage = LoadMessage | ExportMessage;
+export type IncomingRpcMessage =
+  | LoadMessage
+  | LoadQueryMessage
+  | SetLangMessage
+  | ExportMessage;
+
 export type OutgoingRpcMessage =
   | ReadyMessage
+  | LoadStatusMessage
   | ResultMessage
   | CancelMessage
   | ErrorMessage;

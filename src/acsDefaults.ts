@@ -20,7 +20,7 @@ export const SVGUEST_ACS_DEFAULTS = {
   fontszsubUnit: 'pt',
   reactionComponentMarginSize: 1.6,
   reactionComponentMarginSizeUnit: 'pt',
-  imageResolution: '600',
+  imageResolution: 600,
   bondLength: 14.4,
   bondLengthUnit: 'pt',
   bondSpacing: 18,

@@ -2,8 +2,62 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script id="svk-storage-shim">
+      (function (w) {
+        function createMemoryStorage() {
+          var map = new Map();
+          return {
+            get length() {
+              return map.size;
+            },
+            key: function (index) {
+              var i = Number(index);
+              if (!Number.isFinite(i) || i < 0 || i >= map.size) return null;
+              return Array.from(map.keys())[i] ?? null;
+            },
+            getItem: function (key) {
+              var k = String(key);
+              return map.has(k) ? map.get(k) : null;
+            },
+            setItem: function (key, value) {
+              map.set(String(key), String(value));
+            },
+            removeItem: function (key) {
+              map.delete(String(key));
+            },
+            clear: function () {
+              map.clear();
+            },
+          };
+        }
+        function guardStorage(name) {
+          try {
+            var nativeStorage = w[name];
+            void nativeStorage.length;
+            var probeKey = '__svk_storage_probe__';
+            nativeStorage.setItem(probeKey, '1');
+            nativeStorage.removeItem(probeKey);
+          } catch (_err) {
+            try {
+              var mem = createMemoryStorage();
+              Object.defineProperty(w, name, {
+                configurable: true,
+                enumerable: true,
+                get: function () {
+                  return mem;
+                },
+              });
+            } catch (_defErr) {
+              // Ignore non-configurable environments
+            }
+          }
+        }
+        guardStorage('localStorage');
+        guardStorage('sessionStorage');
+      })(window);
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>svguest_ketcher — Sandboxed Ketcher 3.21.0 Host</title>
+    <title>svguest_ketcher</title>
   </head>
   <body>
     <div id="root"></div>
