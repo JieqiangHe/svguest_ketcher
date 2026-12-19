@@ -10,8 +10,9 @@
  * 4. Builds Target 2: `dist-offline/svguest_ketcher.plugin.js` (single-file offline HTML
  *    gzip level 9 compressed with plain-text Apache-2.0 / NOTICE / Sec. 4(b) header),
  *    and copies it to `dist-web/svguest_ketcher.plugin.js`.
- * 5. Emits `manifest.json`, `.nojekyll`, `_headers` (CORS), and a backward-compatible
- *    copy at `dist-web/v3.21/` (never emits a GitHub Pages `CNAME` file).
+ * 5. Emits `manifest.json`, `.nojekyll`, `_headers` (CORS), `edgeone.json` (EdgeOne Pages
+ *    CORS & Cache-Control rules), and a backward-compatible copy at `dist-web/v3.21/`
+ *    (never emits a GitHub Pages `CNAME` file).
  * 6. Logs raw and gzipped byte sizes of all artifacts.
  */
 import { execFileSync } from 'node:child_process';
@@ -274,6 +275,47 @@ function copyDirRecursive(srcDir, dstDir) {
   }
 }
 
+function buildEdgeOneHeadersRules() {
+  // EdgeOne Pages reads `edgeone.json` (Vercel-style `headers` rules; at most one `*`
+  // wildcard per `source`). Catch-all rules are listed first and the resource-specific
+  // rules after them, matching the ordering of the official EdgeOne example, so the
+  // pinned `Cache-Control` values take precedence over the HTML revalidation default.
+  const allowOrigin = { key: 'Access-Control-Allow-Origin', value: '*' };
+  const cacheControl = (value) => ({ key: 'Cache-Control', value });
+  const pinnedCacheRules = [
+    ['manifest.json', 'public, max-age=300'],
+    ['svguest_ketcher.plugin.js', 'public, max-age=3600'],
+    ['assets/*', 'public, max-age=31536000, immutable'],
+  ];
+  const rules = [];
+  for (const prefix of ['', `/${COMPAT_SUBPATH}`]) {
+    rules.push({
+      source: `${prefix}/*`,
+      headers: [allowOrigin, cacheControl('public, max-age=0, must-revalidate')],
+    });
+    for (const [resource, value] of pinnedCacheRules) {
+      rules.push({
+        source: `${prefix}/${resource}`,
+        headers: [allowOrigin, cacheControl(value)],
+      });
+    }
+  }
+
+  for (const rule of rules) {
+    const wildcards = (rule.source.match(/\*/g) || []).length;
+    if (!rule.source.startsWith('/') || rule.source.includes('//') || rule.source.endsWith('/')) {
+      throw new Error(`[build-all] Invalid edgeone.json source: ${rule.source}`);
+    }
+    if (wildcards > 1) {
+      throw new Error(`[build-all] edgeone.json source must contain at most one wildcard: ${rule.source}`);
+    }
+  }
+  if (rules.length > 30) {
+    throw new Error(`[build-all] edgeone.json exceeds the EdgeOne limit of 30 header rules (${rules.length}).`);
+  }
+  return rules;
+}
+
 function writeDualOriginHostFiles() {
   fs.writeFileSync(path.join(DIST_WEB_ROOT, '.nojekyll'), '', 'utf8');
 
@@ -320,6 +362,12 @@ function writeDualOriginHostFiles() {
     '',
   ].join('\n');
   fs.writeFileSync(path.join(DIST_WEB_ROOT, '_headers'), headersContent, 'utf8');
+
+  // Emit the EdgeOne Pages rules file with the same CORS policy and cache tiers as
+  // `_headers` (plus an HTML revalidation default). Only the root copy is emitted: EdgeOne
+  // deploys the `dist-web/` root as-is from the orphan `release` branch.
+  const edgeOneJson = `${JSON.stringify({ headers: buildEdgeOneHeadersRules() }, null, 2)}\n`;
+  fs.writeFileSync(path.join(DIST_WEB_ROOT, 'edgeone.json'), edgeOneJson, 'utf8');
 }
 
 function mirrorToCompatSubpath() {
@@ -390,7 +438,7 @@ function main() {
   const webFiles = collectFilesRecursive(
     DIST_WEB_ROOT,
     DIST_WEB_ROOT,
-    new Set([COMPAT_SUBPATH, '.nojekyll', '_headers', 'manifest.json', 'CNAME']),
+    new Set([COMPAT_SUBPATH, '.nojekyll', '_headers', 'edgeone.json', 'manifest.json', 'CNAME']),
   );
   const manifest = {
     name: 'svguest_ketcher',
@@ -406,7 +454,7 @@ function main() {
       primary: 'https://ketcher.svguest.online/',
       githubPagesMirror: 'https://jieqianghe.github.io/svguest_ketcher/',
       subdomainMirror: 'https://ketcher.svguest.online/',
-      primaryCdn: `https://www.svguest.online/ketcher/${COMPAT_SUBPATH}/`,
+      primaryCdn: 'https://ketcher.svguest.online/',
       legacySubpath: `https://ketcher.svguest.online/${COMPAT_SUBPATH}/`,
     },
     offlinePlugin: {
@@ -426,7 +474,7 @@ function main() {
   fs.writeFileSync(path.join(DIST_WEB_ROOT, 'manifest.json'), manifestJson, 'utf8');
   fs.writeFileSync(path.join(DIST_OFFLINE, 'manifest.json'), manifestJson, 'utf8');
 
-  // Step 6: Mirror a backward-compatible copy at dist-web/v3.21/ and emit .nojekyll + _headers
+  // Step 6: Mirror a backward-compatible copy at dist-web/v3.21/ and emit .nojekyll + _headers + edgeone.json
   mirrorToCompatSubpath();
   verifyWebRelativePaths(DIST_WEB_COMPAT, `dist-web/${COMPAT_SUBPATH}`);
   writeDualOriginHostFiles();

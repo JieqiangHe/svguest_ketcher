@@ -12,12 +12,12 @@ Full integration contract and protocol schemas live in [`docs/INTEGRATION.md`](d
 
 ```text
 .
-├── .github/workflows/deploy.yml        # Release-triggered CI (Node 24 Actions): build, E2E, Release assets & Pages deploy
+├── .github/workflows/deploy.yml        # Release-triggered CI (Node 24 Actions): build, E2E, Release assets, orphan release branch & Pages deploy
 ├── docs/INTEGRATION.md                 # Complete postMessage RPC spec, .plugin.js loader, build & release guide
 ├── scripts/
 │   ├── build-ketcher-i18n.mjs          # Clones & builds epam/ketcher@v3.21.0 with KETCHER_MULTI_LANGUAGE_BUILD=true
 │   ├── audit-licenses.mjs              # Walks runtime deps, enforces GPLv3-compatibility gate, generates THIRD_PARTY_LICENSES.txt
-│   ├── build-all.mjs                   # Dual-target orchestrator (dist-web/ root + v3.21/ compat + dist-offline/svguest_ketcher.plugin.js)
+│   ├── build-all.mjs                   # Dual-target orchestrator (dist-web/ root + v3.21/ compat + _headers/edgeone.json + dist-offline/svguest_ketcher.plugin.js)
 │   └── archive-corresponding-source.sh # Downloads & archives pinned epam/ketcher@v3.21.0 + epam/Indigo@indigo-1.49.0 tarballs
 ├── src/
 │   ├── main.tsx                        # Entry point (imports polyfills -> Ketcher CSS -> host CSS -> App)
@@ -49,7 +49,7 @@ Full integration contract and protocol schemas live in [`docs/INTEGRATION.md`](d
 
 Generated / cached directories (gitignored):
 - `.ketcher-upstream/v3.21.0/` - cached multi-language (`en` + `zh-CN`) Rollup outputs of `ketcher-react` and `ketcher-macromolecules`.
-- `dist-web/` - Target 1 static site at root (`/`) + backward-compatible `/v3.21/` mirror, `.nojekyll`, and `_headers` (never includes `CNAME`).
+- `dist-web/` - Target 1 static site at root (`/`) + backward-compatible `/v3.21/` mirror, `.nojekyll`, `_headers`, and `edgeone.json` (never includes `CNAME`).
 - `dist-offline/` - Target 2 plugin (`svguest_ketcher.plugin.js`), `manifest.json`, legal files, `svguest_ketcher-dist-web-v3.21.tar.gz`, `CORRESPONDING_SOURCE_MANIFEST.txt`, and `ketcher-3.21.0-indigo-corresponding-source.tar.gz`.
 
 ## 3. Non-Negotiable Engineering Invariants
@@ -63,6 +63,7 @@ Generated / cached directories (gitignored):
    - Vite MUST keep `base: './'` and `<Editor staticResourcesUrl="./" />`. Never emit root-relative `/assets/`, `/svguest_ketcher/`, or `/v3.21/` prefixes.
    - Never add a `CNAME` file to the repository or `dist-web/`, so `github.io` stays active as a backup mirror without forced 301 redirect.
    - Emit `dist-web/_headers` returning `Access-Control-Allow-Origin: *` on root `/manifest.json`, `/svguest_ketcher.plugin.js`, `/assets/*`, and `/v3.21/*`.
+  - Emit `dist-web/edgeone.json` (EdgeOne Pages rules file, Vercel-style `headers`) with the same CORS policy: `Access-Control-Allow-Origin: *` on `/*`, `/v3.21/*`, `/manifest.json`, `/svguest_ketcher.plugin.js`, `/assets/*`, and their `/v3.21/` mirrors. `Cache-Control` is `public, max-age=300` for `manifest.json`, `public, max-age=3600` for `svguest_ketcher.plugin.js`, `public, max-age=31536000, immutable` for `assets/*`, and `public, max-age=0, must-revalidate` as the HTML default. Catch-all rules are listed before resource-specific rules so the specific values win.
 4. **Dual-Mode UI & Plain-Text Rule**:
    - Never use emojis or decorative icons in UI or documentation.
    - Embed mode (`embed=1` or `window.self !== window.top`): `0px` internal top bar, hide Ketcher native `[data-testid="fullscreen-mode-button"]`, no language toggle button, one-way host language sync (`?lang=`, `set-lang`), `Cmd/Ctrl+Enter` guarded against open child modals, and never intercept `Esc`.
@@ -101,8 +102,10 @@ This repository deploys exclusively through GitHub Releases (ordinary pushes to 
 
 - **Workflow**: `.github/workflows/deploy.yml` (`on: release: types: [published]` and `workflow_dispatch`).
 - **GitHub Pages environment**: source is GitHub Actions (`build_type: workflow`), `github-pages` environment allows `main` (`branch`) and `v*` (`tag`).
+- **EdgeOne static deployment branch (`release`)**: orphan branch holding only the built `dist-web/` tree (including `edgeone.json`). After the Release assets are uploaded, `deploy.yml` force-pushes a fresh parentless commit to `origin/release`; EdgeOne Pages deploys that branch with zero build to `https://ketcher.svguest.online/`, serving byte-identical Release artifacts (the svguest `KET_PIN` `gzSha256` is preserved). Never commit sources to it, never base work on it, and never add a `CNAME` file there (the custom domain is bound in the EdgeOne console).
 - **Versioning convention**: `v<ketcherVersion>-r<revision>` (e.g., `v3.21.0-r3`).
 - **Release checklist**:
   1. Commit and push changes to `main` after `npm run typecheck && npm run build && npm run test:e2e` pass locally.
   2. Publish a non-draft Latest Release (`gh release create v3.21.0-rN --target main --latest ...`).
   3. Verify all 8 assets uploaded and HTTP `200` on `https://jieqianghe.github.io/svguest_ketcher/manifest.json` (and `/v3.21/manifest.json`).
+  4. Verify `origin/release` points to the new orphan commit and `https://ketcher.svguest.online/manifest.json` returns HTTP `200` with `Access-Control-Allow-Origin: *`.

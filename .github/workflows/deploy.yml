@@ -1,4 +1,4 @@
-name: Release Assets & Deploy GitHub Pages
+name: Release Assets, EdgeOne release branch & Deploy GitHub Pages
 
 on:
   release:
@@ -106,6 +106,28 @@ jobs:
             dist-offline/CORRESPONDING_SOURCE_MANIFEST.txt \
             dist-offline/ketcher-3.21.0-indigo-corresponding-source.tar.gz \
             --clobber
+
+      - name: Force-push dist-web/ as orphan commit to origin/release (EdgeOne static deployment)
+        if: steps.target.outputs.tag != ''
+        shell: bash
+        env:
+          TAG_NAME: ${{ steps.target.outputs.tag }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          test -s dist-web/edgeone.json
+          # Build an orphan commit whose tree is exactly dist-web/ via a temporary index,
+          # leaving the checked-out working tree and its index untouched.
+          export GIT_INDEX_FILE="$(mktemp -d "${RUNNER_TEMP}/edgeone-release.XXXXXX")/index"
+          git --work-tree=dist-web add -A -f
+          TREE_SHA="$(git write-tree)"
+          unset GIT_INDEX_FILE
+          COMMIT_SHA="$(git commit-tree "${TREE_SHA}" -m "Publish ${TAG_NAME} static site to EdgeOne release branch")"
+          git push --force origin "${COMMIT_SHA}:refs/heads/release"
+          echo "Pushed orphan commit ${COMMIT_SHA} (tree ${TREE_SHA}) to origin/release"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
