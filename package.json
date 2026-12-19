@@ -1,0 +1,53 @@
+{
+  "name": "svguest_ketcher",
+  "version": "3.21.0",
+  "description": "Independent Apache-2.0 dual-target sandboxed integration of EPAM Ketcher 3.21.0 & Indigo 1.49.0 for svguest",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "vite --config vite.config.web.ts",
+    "typecheck": "tsc --noEmit",
+    "build:ketcher-i18n": "node scripts/build-ketcher-i18n.mjs",
+    "audit:licenses": "node scripts/audit-licenses.mjs",
+    "build:web": "vite build --config vite.config.web.ts",
+    "build:offline": "vite build --config vite.config.offline.ts",
+    "build": "node scripts/build-all.mjs",
+    "archive:source": "bash scripts/archive-corresponding-source.sh",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "buffer": "6.0.3",
+    "events": "3.3.0",
+    "indigo-ketcher": "1.49.0",
+    "ketcher-core": "3.21.0",
+    "ketcher-macromolecules": "3.21.0",
+    "ketcher-react": "3.21.0",
+    "ketcher-standalone": "3.21.0",
+    "miew": "0.11.1",
+    "miew-react": "0.11.0",
+    "process": "0.11.10",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "22.20.8",
+    "@types/react": "18.3.33",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "4.7.0",
+    "terser": "5.51.4",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vite-plugin-singlefile": "2.3.4"
+  },
+  "overrides": {
+    "ketcher-core": "3.21.0",
+    "ketcher-macromolecules": "3.21.0",
+    "ketcher-react": "3.21.0",
+    "ketcher-standalone": "3.21.0",
+    "indigo-ketcher": "1.49.0",
+    "miew": "0.11.1",
+    "miew-react": "0.11.0"
+  }
+}
