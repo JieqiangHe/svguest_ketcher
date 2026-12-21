@@ -152,7 +152,7 @@ All incoming and outgoing messages are strictly validated against the session `n
   {
     type: 'svguest:ketcher:result',
     nonce: string,
-    svg: string,     // Transparent Cairo SVG (white backdrop stripped) or tight-cropped Monomer SVG
+    svg: string,     // Tight-cropped WYSIWYG molecule SVG (40 u/bond, editable text; Indigo Cairo fallback) or Monomer SVG
     ket: string,     // Lossless KET JSON for data-ket round-trip re-editing
     smiles: string,  // Safely falls back to '' in Macromolecules mode
     molfile: string, // Safely falls back to '' if unavailable in Macromolecules mode

@@ -28,7 +28,7 @@ Full integration contract and protocol schemas live in [`docs/INTEGRATION.md`](d
 │   ├── i18n-host.ts                    # Plain-text host copy & one-way Ketcher i18next bridge (zh <-> zh-CN)
 │   ├── moleculeLookup.ts               # Built-in offline plant/biochemical SMILES table + Indigo & PubChem query resolver
 │   ├── structureLoader.ts              # Unified loader for KET, Molfile, SMILES, InChI, HELM, FASTA, IDT + macro round-trip
-│   ├── svgExport.ts                    # Empty-canvas check, safeGetKet, white-backdrop-stripped Cairo SVG & macro viewport SVG serializer
+│   ├── svgExport.ts                    # Empty-canvas check, safeGetKet, WYSIWYG Raphael molecule SVG (40 u/bond, Indigo fallback) & macro viewport SVG serializer
 │   ├── structService.web.ts            # Streaming binaryWasm provider (`ketcher-standalone/dist/binaryWasm`)
 │   ├── structService.offline.ts        # Base64-inlined WASM worker provider (`ketcher-standalone`)
 │   ├── types.ts                        # RPC message & global window TypeScript interfaces

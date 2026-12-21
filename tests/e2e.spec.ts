@@ -10,7 +10,7 @@ const DIST_WEB_ROOT = path.join(ROOT, 'dist-web');
 const DIST_WEB_COMPAT = path.join(DIST_WEB_ROOT, 'v3.21');
 const DIST_OFFLINE = path.join(ROOT, 'dist-offline');
 const PLUGIN_FILE = path.join(DIST_OFFLINE, 'svguest_ketcher.plugin.js');
-const EXPECTED_RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r3';
+const EXPECTED_RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r4';
 
 const ASPIRIN_SMILES = 'CC(=O)Oc1ccccc1C(=O)O';
 const PEPTIDE_FASTA = '>Peptide1\nACDEF';
@@ -304,10 +304,18 @@ async function getEditorFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
-async function inspectCleanCairoSvg(page: Page, svgString: string): Promise<{
+async function inspectCleanMoleculeSvg(page: Page, svgString: string): Promise<{
   hasSvgRoot: boolean;
   hasWhiteBackdropRect: boolean;
   vectorElements: number;
+  textElements: number;
+  textContents: string[];
+  mainFontSize: number | null;
+  subFontSize: number | null;
+  hasLegacyFontAttr: boolean;
+  hasDesc: boolean;
+  hasLayerSentinel: boolean;
+  hasSelectionHalo: boolean;
 }> {
   return page.evaluate((rawSvg) => {
     const parser = new DOMParser();
@@ -331,7 +339,11 @@ async function inspectCleanCairoSvg(page: Page, svgString: string): Promise<{
       v === 'rgb(100%,100%,100%)';
 
     let hasWhiteBackdropRect = false;
+    let hasLayerSentinel = false;
     root.querySelectorAll('rect').forEach((r) => {
+      if (/\b[a-z]+layer\b/i.test(r.getAttribute('class') || '')) {
+        hasLayerSentinel = true;
+      }
       if (r.closest('defs, clipPath, mask')) return;
       const fill = getProp(r, 'fill');
       if (!isWhite(fill)) return;
@@ -345,8 +357,43 @@ async function inspectCleanCairoSvg(page: Page, svgString: string): Promise<{
       }
     });
 
+    const texts = Array.from(root.querySelectorAll('text'));
+    const textContents = texts.map((t) => (t.textContent || '').trim()).filter(Boolean);
+    let mainFontSize: number | null = null;
+    let subFontSize: number | null = null;
+    for (const t of texts) {
+      const txt = (t.textContent || '').trim();
+      const fs = parseFloat(getProp(t, 'font-size'));
+      if (!Number.isFinite(fs) || fs <= 0) continue;
+      if (/^[A-Z]$/.test(txt) && mainFontSize === null) {
+        mainFontSize = fs;
+      } else if (/^\d+$/.test(txt) && subFontSize === null) {
+        subFontSize = fs;
+      }
+    }
+
+    const hasLegacyFontAttr = Boolean(root.querySelector('[font]'));
+    const hasDesc = Boolean(root.querySelector('desc'));
+    const hasSelectionHalo = Array.from(root.querySelectorAll('*')).some((el) => {
+      const f = getProp(el, 'fill');
+      const s = getProp(el, 'stroke');
+      return f === '#57ff8f' || s === '#57ff8f' || f === 'rgb(87,255,143)';
+    });
+
     const vectorElements = root.querySelectorAll('path, line, polygon, polyline, text, use').length;
-    return { hasSvgRoot, hasWhiteBackdropRect, vectorElements };
+    return {
+      hasSvgRoot,
+      hasWhiteBackdropRect,
+      vectorElements,
+      textElements: texts.length,
+      textContents,
+      mainFontSize,
+      subFontSize,
+      hasLegacyFontAttr,
+      hasDesc,
+      hasLayerSentinel,
+      hasSelectionHalo,
+    };
   }, svgString);
 }
 
@@ -535,6 +582,14 @@ async function runEmbedModeVerification(
   expect(abaStatusVal.source).toBe('builtin');
   expect(abaStatusVal.matchedName).toContain('ABA');
 
+  // Select all atoms on canvas before export to verify zero selection halos leak into SVG
+  await frame.evaluate(() => {
+    const ed = window.ketcher?.editor as unknown as {
+      selection?: (arg: string) => void;
+    };
+    ed?.selection?.('all');
+  });
+
   const idxBeforeAbaExport = await getMessageCount(page);
   await page.evaluate(
     (n) =>
@@ -548,10 +603,19 @@ async function runEmbedModeVerification(
   expect(abaExport.msg.isMacro).toBe(false);
   expect(abaExport.msg.ket).toContain('"atoms"');
   expect(abaExport.msg.smiles && abaExport.msg.smiles.length).toBeGreaterThan(10);
-  const abaSvgCheck = await inspectCleanCairoSvg(page, abaExport.msg.svg!);
+  const abaSvgCheck = await inspectCleanMoleculeSvg(page, abaExport.msg.svg!);
   expect(abaSvgCheck.hasSvgRoot).toBe(true);
   expect(abaSvgCheck.hasWhiteBackdropRect).toBe(false);
-  expect(abaSvgCheck.vectorElements).toBeGreaterThan(5);
+  expect(abaSvgCheck.vectorElements).toBeGreaterThan(15);
+  expect(abaSvgCheck.textElements).toBeGreaterThanOrEqual(10);
+  expect(abaSvgCheck.textContents.some((t) => /^(?:chiral|abs)$/i.test(t))).toBe(false);
+  expect(abaSvgCheck.mainFontSize).not.toBeNull();
+  expect(abaSvgCheck.subFontSize).not.toBeNull();
+  expect(abaSvgCheck.subFontSize!).toBeLessThan(abaSvgCheck.mainFontSize! * 0.85);
+  expect(abaSvgCheck.hasLegacyFontAttr).toBe(false);
+  expect(abaSvgCheck.hasDesc).toBe(false);
+  expect(abaSvgCheck.hasLayerSentinel).toBe(false);
+  expect(abaSvgCheck.hasSelectionHalo).toBe(false);
 
   // 6. Verify Cmd/Ctrl + Enter triggers export when no child dialog is open,
   //    does NOT fire when Settings modal is open, and Escape NEVER posts cancel!
@@ -918,10 +982,19 @@ test.describe('svguest_ketcher Dual-Active & Dual-Mode E2E Verification', () => 
       const dlPath = await download.path();
       expect(dlPath).toBeTruthy();
       const downloadedSvg = fs.readFileSync(dlPath!, 'utf8');
-      const svgCheck = await inspectCleanCairoSvg(page, downloadedSvg);
+      const svgCheck = await inspectCleanMoleculeSvg(page, downloadedSvg);
       expect(svgCheck.hasSvgRoot).toBe(true);
       expect(svgCheck.hasWhiteBackdropRect).toBe(false);
-      expect(svgCheck.vectorElements).toBeGreaterThan(5);
+      expect(svgCheck.vectorElements).toBeGreaterThan(15);
+      expect(svgCheck.textElements).toBeGreaterThanOrEqual(10);
+      expect(svgCheck.textContents.some((t) => /^(?:chiral|abs)$/i.test(t))).toBe(false);
+      expect(svgCheck.mainFontSize).not.toBeNull();
+      expect(svgCheck.subFontSize).not.toBeNull();
+      expect(svgCheck.subFontSize!).toBeLessThan(svgCheck.mainFontSize! * 0.85);
+      expect(svgCheck.hasLegacyFontAttr).toBe(false);
+      expect(svgCheck.hasDesc).toBe(false);
+      expect(svgCheck.hasLayerSentinel).toBe(false);
+      expect(svgCheck.hasSelectionHalo).toBe(false);
 
       // Open About modal and verify Apache-2.0, EPAM Ketcher/Indigo/Miew/Cairo credits & Releases link
       await page.getByTestId('standalone-about-btn').click();

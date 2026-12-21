@@ -1,4 +1,12 @@
-import { KetSerializer, provideEditorInstance, type Ketcher } from 'ketcher-core';
+import {
+  KetSerializer,
+  Render,
+  normalizeSettingsForForm,
+  provideEditorInstance,
+  type Ketcher,
+  type RenderOptions,
+  type Struct,
+} from 'ketcher-core';
 import { OPEN_SOURCE_FONT_STACK } from './acsDefaults';
 import type { MacroExportStyle } from './types';
 
@@ -702,6 +710,455 @@ export function stripSvgWhiteBackground(svgText: string): string {
   }
 }
 
+const CANONICAL_BOND_UNITS = 40;
+
+const UNIT_TO_PX: Record<string, number> = {
+  px: 1,
+  pt: 4 / 3,
+  cm: 37.795278,
+  inch: 96,
+};
+
+const OPEN_STRAIGHT_SEGMENTS_RE =
+  /^(?:\s*M\s*-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[\s,]+-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*L\s*-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[\s,]+-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*)+$/i;
+
+const MOLECULE_PRESENTATION_PROPS = new Set<string>([
+  'fill',
+  'fill-opacity',
+  'fill-rule',
+  'stroke',
+  'stroke-width',
+  'stroke-opacity',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-miterlimit',
+  'opacity',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'text-anchor',
+  'dominant-baseline',
+  'letter-spacing',
+  'text-decoration',
+]);
+
+interface MicroRenderLike {
+  paper?: { canvas?: SVGSVGElement };
+  ctab?: { molecule?: Struct };
+  options?: Record<string, unknown>;
+  userOptions?: Record<string, unknown>;
+}
+
+interface MicroEditorLike {
+  render?: MicroRenderLike;
+  struct?: () => Struct | null;
+  options?: () => Record<string, unknown>;
+}
+
+function toPxExact(value: unknown, unit: unknown, fallbackPx: number): number {
+  const n = typeof value === 'number' ? value : parseFloat(String(value ?? ''));
+  if (!Number.isFinite(n) || n <= 0) return fallbackPx;
+  const u = typeof unit === 'string' ? unit.trim().toLowerCase() : 'px';
+  const factor = UNIT_TO_PX[u] ?? 1;
+  return n * factor;
+}
+
+function formatSvgNum(n: number): string {
+  const rounded = Math.round(n * 1000) / 1000;
+  return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
+function extractFontFamilyName(rawFont: unknown): string {
+  if (typeof rawFont !== 'string') return OPEN_SOURCE_FONT_STACK;
+  const stripped = rawFont
+    .trim()
+    .replace(/^(?:(?:italic|oblique|normal|bold|bolder|lighter|\d{3})\s+)*/i, '')
+    .replace(/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)(?:\/\d+(?:\.\d+)?(?:px|pt|em|rem|%)?)?\s+/i, '')
+    .trim();
+  return stripped || OPEN_SOURCE_FONT_STACK;
+}
+
+function isHiddenOrSentinelNode(el: Element): boolean {
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'desc' || tag === 'title') return true;
+
+  const cls = (el.getAttribute('class') || '').trim();
+  if (tag === 'rect' && /\b[a-z]+Layer\b/i.test(cls)) {
+    return true;
+  }
+
+  const display = getEffectiveSvgProp(el, 'display').toLowerCase();
+  if (display === 'none') return true;
+
+  const visibility = getEffectiveSvgProp(el, 'visibility').toLowerCase();
+  if (visibility === 'hidden') return true;
+
+  const opStr = getEffectiveSvgProp(el, 'opacity');
+  if (opStr) {
+    const op = parseFloat(opStr);
+    if (Number.isFinite(op) && op <= 0) return true;
+  }
+
+  if (tag === 'text') {
+    const txt = (el.textContent || '').replace(/[\u200b\ufeff]/g, '');
+    if (!txt.trim()) return true;
+  }
+
+  return false;
+}
+
+function normalizeMoleculeSvgElement(el: Element, defaultFontFamily: string): void {
+  const tag = el.tagName.toLowerCase();
+
+  // Promote CSS inline presentation properties onto clean SVG attributes
+  const styleAttr = el.getAttribute('style') || '';
+  if (styleAttr) {
+    for (const decl of styleAttr.split(';')) {
+      const idx = decl.indexOf(':');
+      if (idx === -1) continue;
+      const prop = decl.slice(0, idx).trim().toLowerCase();
+      const val = decl
+        .slice(idx + 1)
+        .trim()
+        .replace(/\s*!important$/i, '');
+      if (!val || !MOLECULE_PRESENTATION_PROPS.has(prop)) continue;
+      el.setAttribute(prop, val);
+    }
+    el.removeAttribute('style');
+  }
+
+  // Strip Raphael shorthand `font` attribute (carries bogus "30px ..." size) and UI attrs
+  el.removeAttribute('font');
+  el.removeAttribute('cursor');
+  el.removeAttribute('pointer-events');
+  el.removeAttribute('class');
+  el.removeAttribute('data-testid');
+  el.removeAttribute('data-text-id');
+  el.removeAttribute('data-label-text');
+
+  // Normalize numeric lengths by stripping trailing "px"
+  for (const attr of ['stroke-width', 'font-size', 'letter-spacing']) {
+    const val = el.getAttribute(attr);
+    if (val && /^-?(?:\d+\.?\d*|\.\d+)px$/i.test(val.trim())) {
+      el.setAttribute(attr, val.trim().slice(0, -2));
+    }
+  }
+
+  if (tag === 'text' || tag === 'tspan') {
+    const ff = el.getAttribute('font-family');
+    if (ff) {
+      el.setAttribute('font-family', extractFontFamilyName(ff));
+    } else if (tag === 'text') {
+      el.setAttribute('font-family', defaultFontFamily);
+    }
+    if (tag === 'text' && !el.hasAttribute('stroke')) {
+      el.setAttribute('stroke', 'none');
+    }
+    // Strip redundant font-size="normal" / font-weight="normal"
+    if (el.getAttribute('font-weight') === 'normal') el.removeAttribute('font-weight');
+    if (el.getAttribute('font-style') === 'normal') el.removeAttribute('font-style');
+  }
+
+  // Open 2-point bond line paths emitted by Raphael often set fill="#000" alongside stroke="#000".
+  // Setting fill="none" keeps geometry identical while exposing Fill: None in vector editors.
+  if (tag === 'path') {
+    const d = el.getAttribute('d') || '';
+    const stroke = el.getAttribute('stroke') || '';
+    if (
+      stroke &&
+      !isInvisiblePaint(stroke) &&
+      !/[Zz]/.test(d) &&
+      OPEN_STRAIGHT_SEGMENTS_RE.test(d)
+    ) {
+      el.setAttribute('fill', 'none');
+    }
+  }
+}
+
+/**
+ * WYSIWYG vector export for Small Molecules & Reactions rendered via an isolated
+ * off-screen Ketcher Raphael `Render` instance:
+ * - Preserves Ketcher's exact directional `H3C`/`CH3` layout, user Settings,
+ *   stereochemistry, reactions, S-groups, and editable `<text>` atom labels
+ * - Avoids Indigo Cairo glyph outlining, `"Chiral"` artifacts, and label collisions
+ * - Eliminates all selection halos, hover plates, valence warnings, and scrollbars
+ * - Normalizes coordinates to `40` SVG user units per bond (matching svguest's
+ *   ACS `5.08 mm / 14.4 pt` canonical bond scale across all released versions)
+ */
+export function serializeMoleculesSvg(
+  ketcher: Ketcher,
+  margin = 8,
+): string | null {
+  if (typeof document === 'undefined' || !document.body) return null;
+
+  const editor = ketcher.editor as unknown as MicroEditorLike | undefined;
+  const liveRender = editor?.render;
+  const liveStruct = liveRender?.ctab?.molecule ?? editor?.struct?.() ?? null;
+  if (!liveStruct || typeof liveStruct.clone !== 'function') {
+    return null;
+  }
+
+  let settingsFromService: Record<string, unknown> = {};
+  try {
+    if (ketcher.settingsService) {
+      const rawSettings = ketcher.settingsService.getSettings() as unknown as Record<
+        string,
+        unknown
+      >;
+      // Render expects form-cased StereoLabelStyleType ('Iupac'|'Classic'|'On'|'Off'),
+      // whereas SettingsService stores core casing ('IUPAC'|'classic'|'On-Atoms'|'off').
+      settingsFromService = normalizeSettingsForForm(rawSettings) as Record<
+        string,
+        unknown
+      >;
+    }
+  } catch {
+    // Ignore if SettingsService is unavailable
+  }
+
+  const mergedSettings: Record<string, unknown> = {
+    ...(liveRender?.userOptions ?? {}),
+    ...(liveRender?.options ?? {}),
+    ...settingsFromService,
+  };
+
+  const rawBondPx = toPxExact(
+    mergedSettings.bondLength,
+    mergedSettings.bondLengthUnit,
+    CANONICAL_BOND_UNITS,
+  );
+  const scaleRatio = CANONICAL_BOND_UNITS / rawBondPx;
+
+  // Raphael's attr('font-size', v) uses parseInt internally, so round cleanly here.
+  const fontszInPx = Math.max(
+    1,
+    Math.round(
+      toPxExact(mergedSettings.fontsz, mergedSettings.fontszUnit, 13) * scaleRatio,
+    ),
+  );
+  const fontszsubInPx = Math.max(
+    1,
+    Math.round(
+      toPxExact(mergedSettings.fontszsub, mergedSettings.fontszsubUnit, 10) *
+        scaleRatio,
+    ),
+  );
+  const bondThicknessInPx =
+    toPxExact(mergedSettings.bondThickness, mergedSettings.bondThicknessUnit, 2) *
+    scaleRatio;
+  const stereoBondWidthInPx =
+    toPxExact(
+      mergedSettings.stereoBondWidth,
+      mergedSettings.stereoBondWidthUnit,
+      6,
+    ) * scaleRatio;
+
+  const rawBondSpacing = Number(mergedSettings.bondSpacing);
+  const bondSpacingPct =
+    Number.isFinite(rawBondSpacing) && rawBondSpacing > 0 ? rawBondSpacing : 18;
+  const bondSpacingInPx = (bondSpacingPct / 100) * CANONICAL_BOND_UNITS;
+
+  const hashSpacingRawPx = toPxExact(
+    mergedSettings.hashSpacing,
+    mergedSettings.hashSpacingUnit,
+    1.2,
+  );
+
+  const defaultFontFamily = extractFontFamilyName(mergedSettings.font);
+  const canonicalFont = `30px ${defaultFontFamily}`;
+
+  const host = document.createElement('div');
+  host.style.cssText =
+    'position:fixed;left:-99999px;top:-99999px;width:4000px;height:4000px;visibility:hidden;pointer-events:none;overflow:visible;';
+  document.body.appendChild(host);
+
+  try {
+    const baseOpts: Partial<RenderOptions> = {
+      ...(mergedSettings as Partial<RenderOptions>),
+      width: 4000,
+      height: 4000,
+      zoom: 1,
+      autoScale: false,
+      downScale: false,
+      showValenceWarnings: false,
+      font: canonicalFont,
+      bondLength: CANONICAL_BOND_UNITS,
+      bondLengthUnit: 'px' as RenderOptions['bondLengthUnit'],
+      microModeScale: CANONICAL_BOND_UNITS,
+    };
+
+    const offscreenRender = new Render(host, baseOpts);
+
+    // Apply exact unrounded proportional floats before layout so 14.4 pt ACS
+    // metrics do not suffer 19 px integer rounding.
+    const ro = offscreenRender.options as unknown as Record<string, unknown>;
+    ro.microModeScale = CANONICAL_BOND_UNITS;
+    ro.bondLength = CANONICAL_BOND_UNITS;
+    ro.bondLengthUnit = 'px';
+    ro.lineWidth = CANONICAL_BOND_UNITS / 20;
+    ro.font = canonicalFont;
+    ro.fontszInPx = fontszInPx;
+    ro.fontszsubInPx = fontszsubInPx;
+    ro.subFontSize = fontszsubInPx;
+    ro.fontRLabel = fontszInPx * 1.2;
+    ro.fontRLogic = fontszInPx * 0.7;
+    ro.bondSpacingInPx = bondSpacingInPx;
+    ro.bondSpace = bondSpacingInPx;
+    ro.bondThicknessInPx = bondThicknessInPx;
+    ro.stereoBondWidthInPx = stereoBondWidthInPx;
+    ro.stereoBond = stereoBondWidthInPx;
+    ro.hashSpacingInPx = hashSpacingRawPx;
+    ro.showValenceWarnings = false;
+    ro.lineattr = {
+      ...(typeof ro.lineattr === 'object' && ro.lineattr
+        ? (ro.lineattr as Record<string, unknown>)
+        : {}),
+      stroke: '#000000',
+      'stroke-width': bondThicknessInPx,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    };
+
+    const structClone = liveStruct.clone();
+    if (
+      typeof (structClone as unknown as { prepareLoopStructure?: () => void })
+        .prepareLoopStructure === 'function'
+    ) {
+      (
+        structClone as unknown as { prepareLoopStructure: () => void }
+      ).prepareLoopStructure();
+    }
+
+    offscreenRender.setMolecule(structClone, false);
+
+    // Destroy scrollbar rects if ScrollbarContainer attached any
+    const scrollContainer = (
+      offscreenRender as unknown as { scrollbar?: { destroy?: () => void } }
+    ).scrollbar;
+    scrollContainer?.destroy?.();
+    offscreenRender.unobserveCanvasResize?.();
+
+    const canvas = (
+      offscreenRender.paper as unknown as { canvas?: SVGSVGElement }
+    )?.canvas;
+    if (!canvas || canvas.tagName.toLowerCase() !== 'svg') {
+      return null;
+    }
+
+    // Prune boilerplate, layer sentinels, and hidden nodes directly while mounted
+    // so getBBox() measures only real visible graphics.
+    const allNodes = Array.from(canvas.querySelectorAll('*'));
+    for (const node of allNodes) {
+      if (!node.isConnected) continue;
+      if (node.closest('defs, clipPath, mask')) continue;
+      if (isHiddenOrSentinelNode(node)) {
+        node.remove();
+      }
+    }
+
+    // Normalize attributes on remaining graphic nodes (keep live DOM mounted for getBBox)
+    for (const node of Array.from(canvas.querySelectorAll('*'))) {
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'defs' || node.closest('defs')) continue;
+      normalizeMoleculeSvgElement(node, defaultFontFamily);
+    }
+
+    // Remove unused defs or empty <defs>
+    const referencedIds = collectReferencedIds(canvas);
+    canvas.querySelectorAll('defs').forEach((defsEl) => {
+      Array.from(defsEl.children).forEach((child) => {
+        const id = child.getAttribute('id');
+        if (!id || !referencedIds.has(id)) {
+          child.remove();
+        }
+      });
+      if (defsEl.children.length === 0) {
+        defsEl.remove();
+      }
+    });
+
+    // Compute tight union bounding box across all visible children
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let visibleCount = 0;
+
+    for (const child of Array.from(canvas.children)) {
+      const tag = child.tagName.toLowerCase();
+      if (tag === 'defs' || tag === 'style' || tag === 'title' || tag === 'desc') {
+        continue;
+      }
+      visibleCount += 1;
+      try {
+        const bbox = (child as SVGGraphicsElement).getBBox();
+        if (
+          bbox &&
+          Number.isFinite(bbox.x) &&
+          Number.isFinite(bbox.y) &&
+          Number.isFinite(bbox.width) &&
+          Number.isFinite(bbox.height) &&
+          (bbox.width > 0 || bbox.height > 0)
+        ) {
+          minX = Math.min(minX, bbox.x);
+          minY = Math.min(minY, bbox.y);
+          maxX = Math.max(maxX, bbox.x + bbox.width);
+          maxY = Math.max(maxY, bbox.y + bbox.height);
+        }
+      } catch {
+        // Ignore non-renderable SVG elements
+      }
+    }
+
+    if (
+      visibleCount === 0 ||
+      !Number.isFinite(minX) ||
+      !Number.isFinite(minY) ||
+      !Number.isFinite(maxX) ||
+      !Number.isFinite(maxY) ||
+      maxX - minX <= 0 ||
+      maxY - minY <= 0
+    ) {
+      return null;
+    }
+
+    const pad = Math.max(margin, bondThicknessInPx + 2);
+    const vx = minX - pad;
+    const vy = minY - pad;
+    const vw = maxX - minX + pad * 2;
+    const vh = maxY - minY + pad * 2;
+
+    // Build a clean root <svg> without Raphael wrapper attributes
+    const exportSvg = document.createElementNS(SVG_NS, 'svg');
+    exportSvg.setAttribute('xmlns', SVG_NS);
+    exportSvg.setAttribute('width', formatSvgNum(vw));
+    exportSvg.setAttribute('height', formatSvgNum(vh));
+    exportSvg.setAttribute(
+      'viewBox',
+      `${formatSvgNum(vx)} ${formatSvgNum(vy)} ${formatSvgNum(vw)} ${formatSvgNum(vh)}`,
+    );
+
+    for (const child of Array.from(canvas.children)) {
+      exportSvg.appendChild(child.cloneNode(true));
+    }
+
+    // Preserve xlink namespace only if actually referenced
+    const serialized = new XMLSerializer().serializeToString(exportSvg);
+    if (!serialized || !serialized.includes('<svg')) {
+      return null;
+    }
+    return serialized;
+  } catch (err) {
+    console.warn('[svguest_ketcher] Off-screen molecule SVG export failed, falling back to Indigo:', err);
+    return null;
+  } finally {
+    host.remove();
+  }
+}
+
 export async function exportStructureFromKetcher(
   ketcher: Ketcher,
   options: {
@@ -724,6 +1181,8 @@ export async function exportStructureFromKetcher(
 
   if (isMacro && options.macroExportStyle === 'monomer') {
     svg = serializeMacromoleculesViewportSvg(12);
+  } else if (!isMacro) {
+    svg = serializeMoleculesSvg(ketcher, 8);
   }
 
   if (!svg) {
