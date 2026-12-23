@@ -1,0 +1,105 @@
+{
+  "name": "svguest_ketcher",
+  "version": "3.21.0-r5",
+  "ketcherVersion": "3.21.0",
+  "indigoVersion": "1.49.0",
+  "miewVersion": "0.11.1",
+  "license": "Apache-2.0",
+  "languages": [
+    "en",
+    "zh-CN"
+  ],
+  "builtAt": "2026-12-23T16:44:23.256Z",
+  "correspondingSourceUrl": "https://github.com/JieqiangHe/svguest_ketcher/releases",
+  "deployments": {
+    "primary": "https://ketcher.svguest.online/",
+    "githubPagesMirror": "https://jieqianghe.github.io/svguest_ketcher/",
+    "subdomainMirror": "https://ketcher.svguest.online/",
+    "primaryCdn": "https://ketcher.svguest.online/",
+    "legacySubpath": "https://ketcher.svguest.online/v3.21/"
+  },
+  "offlinePlugin": {
+    "file": "svguest_ketcher.plugin.js",
+    "bytes": 12189908,
+    "gzipBytes": 9084978,
+    "sha256": "c22a138b402624389bcd1f7afc144e6aeb55f868745a2399e24a0ad7e2cf6e65",
+    "htmlBytes": 31156029,
+    "htmlSha256": "24968c5e90814ba5547098d20c95ea668882b1f2873a5d8932431c534b3588c4",
+    "gzBytes": 9130425,
+    "gzSha256": "f37abe76f0c5cfa9a1570f55140850c1eba0d3acaa4c1fa3fa00fa652dd33e09"
+  },
+  "files": [
+    {
+      "path": "assets/index-BZy8VJuf.css",
+      "bytes": 186638,
+      "gzipBytes": 28719,
+      "sha256": "82626ba2403f4dd69386fe341b247b15b78f239135d877a03ce9d961fe67f10e"
+    },
+    {
+      "path": "assets/index-CTbkE7d7.js",
+      "bytes": 7717362,
+      "gzipBytes": 1289714,
+      "sha256": "cf0f21515135bc43a123ee3772320819214697a70b05068793f517465165113d"
+    },
+    {
+      "path": "assets/index-iYRtEZuQ.css",
+      "bytes": 7018,
+      "gzipBytes": 1898,
+      "sha256": "110313631006d9c30b46a9de181bb346fc254174cf9e54f37cf5c53eb1fa4917"
+    },
+    {
+      "path": "assets/index.modern-BAiQLQdJ.js",
+      "bytes": 446649,
+      "gzipBytes": 137954,
+      "sha256": "855cb06fd6f6de326ba1f01a7f12625c7d80a184e6a4d9045d9b8521aee470b3"
+    },
+    {
+      "path": "assets/indigo-ketcher-1.49.0-Y30eF3M-.wasm",
+      "bytes": 11937927,
+      "gzipBytes": 3833621,
+      "sha256": "d27426af12cf4e3e27930fc55a085981d9796836232fbe1dd3217e65107f148b"
+    },
+    {
+      "path": "assets/indigoWorker-048b35f1-DUbAYigr.js",
+      "bytes": 73837,
+      "gzipBytes": 23472,
+      "sha256": "04c9075f8dcbc8be68f0b8d3ce43174db28345c2c7789fe0cf2c238c1691035d"
+    },
+    {
+      "path": "assets/miew-3d-YfLY72DG.js",
+      "bytes": 1323829,
+      "gzipBytes": 369136,
+      "sha256": "48812921dfe662c2535f8db1ad993b664378e0510049e4014721c51cfe442ed8"
+    },
+    {
+      "path": "index.html",
+      "bytes": 68175,
+      "gzipBytes": 13747,
+      "sha256": "f05344ea656d1af99abfd133c490062ced50276b1eb7600bdcfde433d63971aa"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 11357,
+      "gzipBytes": 3928,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "NOTICE",
+      "bytes": 2858,
+      "gzipBytes": 1214,
+      "sha256": "cdda912e16a5c3f2493b0335a811cfdc270985183d7c09b0cf4a1db38bb555ae"
+    },
+    {
+      "path": "svguest_ketcher.plugin.js",
+      "bytes": 12189908,
+      "gzipBytes": 9084978,
+      "sha256": "c22a138b402624389bcd1f7afc144e6aeb55f868745a2399e24a0ad7e2cf6e65"
+    },
+    {
+      "path": "THIRD_PARTY_LICENSES.txt",
+      "bytes": 51727,
+      "gzipBytes": 8020,
+      "sha256": "b2adc0ed36e24eec506cc3e4336d84409d20e215321f5c014be9169dd6ae423e"
+    }
+  ]
+}
