@@ -7,6 +7,7 @@ import { applyKetcherLanguage, getHostStrings, normalizeLang } from './i18n-host
 import { LicenseDrawer } from './LicenseDrawer';
 import { resolveAndLoadQuery } from './moleculeLookup';
 import { loadStructureIntoKetcher } from './structureLoader';
+import { renderBatchItems } from './batchRender';
 import { EmptyCanvasError, exportStructureFromKetcher } from './svgExport';
 import type {
   HostLang,
@@ -16,9 +17,13 @@ import type {
   LoadMessage,
   MacroExportStyle,
   OutgoingRpcMessage,
+  RenderBatchItem,
+  RenderBatchMessage,
+  SetThemeMessage,
 } from './types';
 
 const SVGUEST_HOME_URL = 'https://www.svguest.online';
+const HOST_CAPABILITIES = ['render-batch'];
 
 function parseLaunchConfig(): HostLaunchConfig {
   if (typeof window === 'undefined') {
@@ -140,7 +145,8 @@ function downloadSvgFile(svg: string, filename = 'molecule.svg'): void {
 
 type PendingInitTask =
   | { kind: 'load'; payload: LoadMessage }
-  | { kind: 'load-query'; query: string };
+  | { kind: 'load-query'; query: string }
+  | { kind: 'render-batch'; reqId: string; items: RenderBatchItem[] };
 
 // Seed default ACS settings & open-source font stack before Editor mounts
 seedInitialAcsSettingsInStorage();
@@ -490,6 +496,31 @@ export const App: React.FC = () => {
     void executeQueryLoad(ketcher, queryInput, false);
   }, [executeQueryLoad, queryInput]);
 
+  const executeRenderBatch = useCallback(
+    (ketcher: Ketcher, reqId: string, items: RenderBatchItem[]) =>
+      enqueueOp(async () => {
+        const safeItems = Array.isArray(items) ? items : [];
+        let results;
+        try {
+          results = await renderBatchItems(ketcher, safeItems);
+        } catch (err) {
+          const message = normalizeError(err);
+          results = safeItems.map((it) => ({
+            key: typeof it?.key === 'string' ? it.key : '',
+            ok: false,
+            error: message,
+          }));
+        }
+        postToParent({
+          type: 'svguest:ketcher:render-batch-result',
+          nonce: nonceRef.current,
+          reqId,
+          results,
+        });
+      }),
+    [enqueueOp],
+  );
+
   // Strict nonce-validated postMessage bridge
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -502,6 +533,7 @@ export const App: React.FC = () => {
       const isSupportedType =
         rawType.startsWith('svguest:ketcher:') ||
         rawType === 'set-lang' ||
+        rawType === 'set-theme' ||
         rawType === 'load-query' ||
         rawType === 'request-export';
 
@@ -523,6 +555,7 @@ export const App: React.FC = () => {
             ketcherVersion: __SVGUEST_KETCHER_VERSION__,
             indigoVersion: indigoVersionRef.current,
             mode: __SVGUEST_BUILD_MODE__,
+            capabilities: HOST_CAPABILITIES,
           });
         }
       }
@@ -536,6 +569,30 @@ export const App: React.FC = () => {
         const msg = data as { lang?: HostLang | 'zh-CN' };
         if (msg.lang) {
           setLang(normalizeLang(msg.lang));
+        }
+        return;
+      }
+
+      if (rawType === 'svguest:ketcher:set-theme' || rawType === 'set-theme') {
+        const msg = data as Partial<SetThemeMessage>;
+        if (msg.theme === 'dark' || msg.theme === 'light') {
+          setTheme(msg.theme);
+        }
+        return;
+      }
+
+      if (rawType === 'svguest:ketcher:render-batch') {
+        const msg = data as Partial<RenderBatchMessage>;
+        const reqId = typeof msg.reqId === 'string' ? msg.reqId : '';
+        const items = Array.isArray(msg.items) ? msg.items : [];
+        if (ketcherRef.current) {
+          void executeRenderBatch(ketcherRef.current, reqId, items);
+        } else {
+          pendingInitTasksRef.current.push({
+            kind: 'render-batch',
+            reqId,
+            items,
+          });
         }
         return;
       }
@@ -573,7 +630,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [executeLoadPayload, executeQueryLoad, handleExportToParent]);
+  }, [executeLoadPayload, executeQueryLoad, executeRenderBatch, handleExportToParent]);
 
   // Embed mode Cmd/Ctrl + Enter shortcut (only when no internal child modal/dialog is open).
   // Deliberately never intercepts Escape so Ketcher's native Escape behavior stays intact.
@@ -629,6 +686,8 @@ export const App: React.FC = () => {
       for (const task of queued) {
         if (task.kind === 'load') {
           await executeLoadPayload(ketcher, task.payload);
+        } else if (task.kind === 'render-batch') {
+          await executeRenderBatch(ketcher, task.reqId, task.items);
         } else {
           await executeQueryLoad(ketcher, task.query, true);
         }
@@ -641,9 +700,10 @@ export const App: React.FC = () => {
         ketcherVersion: __SVGUEST_KETCHER_VERSION__,
         indigoVersion,
         mode: __SVGUEST_BUILD_MODE__,
+        capabilities: HOST_CAPABILITIES,
       });
     },
-    [executeLoadPayload, executeQueryLoad],
+    [executeLoadPayload, executeQueryLoad, executeRenderBatch],
   );
 
   const handleEditorError = useCallback(

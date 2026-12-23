@@ -559,7 +559,7 @@ export interface ExportResultPayload {
   isMacro: boolean;
 }
 
-async function safeCallString(
+export async function safeCallString(
   fn: () => Promise<string> | string,
   timeoutMs = 8000,
 ): Promise<string> {
@@ -888,18 +888,18 @@ function normalizeMoleculeSvgElement(el: Element, defaultFontFamily: string): vo
  * - Normalizes coordinates to `40` SVG user units per bond (matching svguest's
  *   ACS `5.08 mm / 14.4 pt` canonical bond scale across all released versions)
  */
-export function serializeMoleculesSvg(
+export function serializeStructToSvg(
   ketcher: Ketcher,
+  sourceStruct: Struct,
   margin = 8,
 ): string | null {
   if (typeof document === 'undefined' || !document.body) return null;
+  if (!sourceStruct || typeof sourceStruct.clone !== 'function') {
+    return null;
+  }
 
   const editor = ketcher.editor as unknown as MicroEditorLike | undefined;
   const liveRender = editor?.render;
-  const liveStruct = liveRender?.ctab?.molecule ?? editor?.struct?.() ?? null;
-  if (!liveStruct || typeof liveStruct.clone !== 'function') {
-    return null;
-  }
 
   let settingsFromService: Record<string, unknown> = {};
   try {
@@ -1022,7 +1022,7 @@ export function serializeMoleculesSvg(
       'stroke-linejoin': 'round',
     };
 
-    const structClone = liveStruct.clone();
+    const structClone = sourceStruct.clone();
     if (
       typeof (structClone as unknown as { prepareLoopStructure?: () => void })
         .prepareLoopStructure === 'function'
@@ -1157,6 +1157,19 @@ export function serializeMoleculesSvg(
   } finally {
     host.remove();
   }
+}
+
+export function serializeMoleculesSvg(
+  ketcher: Ketcher,
+  margin = 8,
+): string | null {
+  const editor = ketcher.editor as unknown as MicroEditorLike | undefined;
+  const liveRender = editor?.render;
+  const liveStruct = liveRender?.ctab?.molecule ?? editor?.struct?.() ?? null;
+  if (!liveStruct || typeof liveStruct.clone !== 'function') {
+    return null;
+  }
+  return serializeStructToSvg(ketcher, liveStruct, margin);
 }
 
 export async function exportStructureFromKetcher(

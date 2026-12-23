@@ -26,6 +26,7 @@ Full integration contract and protocol schemas live in [`docs/INTEGRATION.md`](d
 │   ├── LicenseDrawer.tsx               # Standalone About & offline legal notices modal parsing #ketcher-oss-notices
 │   ├── acsDefaults.ts                  # ACS publication proportions + open-source font stack (Arimo, 'Liberation Sans', sans-serif)
 │   ├── i18n-host.ts                    # Plain-text host copy & one-way Ketcher i18next bridge (zh <-> zh-CN)
+│   ├── batchRender.ts                  # Stateless batch molecule/reaction renderer (Indigo layout + Raphael SVG) & macro snapshot/restore
 │   ├── moleculeLookup.ts               # Built-in offline plant/biochemical SMILES table + Indigo & PubChem query resolver
 │   ├── structureLoader.ts              # Unified loader for KET, Molfile, SMILES, InChI, HELM, FASTA, IDT + macro round-trip
 │   ├── svgExport.ts                    # Empty-canvas check, safeGetKet, WYSIWYG Raphael molecule SVG (40 u/bond, Indigo fallback) & macro viewport SVG serializer

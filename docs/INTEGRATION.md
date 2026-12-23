@@ -104,6 +104,33 @@ All incoming and outgoing messages are strictly validated against the session `n
     macroExportStyle?: 'monomer' | 'chemical'
   }
   ```
+- **`svguest:ketcher:set-theme`** (also accepts short type `set-theme`):
+  ```ts
+  {
+    type: 'svguest:ketcher:set-theme' | 'set-theme',
+    nonce: string,
+    theme: 'dark' | 'light'
+  }
+  ```
+- **`svguest:ketcher:render-batch`** (stateless batch rendering for small molecules/reactions; snapshots & restores interactive canvas for macromolecules):
+  ```ts
+  {
+    type: 'svguest:ketcher:render-batch',
+    nonce: string,
+    reqId: string,
+    items: Array<{
+      key: string,
+      smiles?: string,
+      query?: string,
+      molfile?: string,
+      ket?: string,
+      fasta?: string,
+      idt?: string,
+      helm?: string,
+      macroExportStyle?: 'monomer' | 'chemical'
+    }>
+  }
+  ```
 - **`svguest:ketcher:load`** (lossless round-trip & legacy loader; switches automatically between Molecules and Macromolecules modes):
   ```ts
   {
@@ -131,7 +158,28 @@ All incoming and outgoing messages are strictly validated against the session `n
     version: string,
     ketcherVersion: string,
     indigoVersion: string,
-    mode: 'web' | 'offline-plugin'
+    mode: 'web' | 'offline-plugin',
+    capabilities?: string[] // includes 'render-batch' starting in v3.21.0-r5
+  }
+  ```
+- **`svguest:ketcher:render-batch-result`** — response for `render-batch` (per-item errors are returned silently without UI toasts):
+  ```ts
+  {
+    type: 'svguest:ketcher:render-batch-result',
+    nonce: string,
+    reqId: string,
+    results: Array<{
+      key: string,
+      ok: boolean,
+      svg?: string,
+      ket?: string,
+      smiles?: string,
+      molfile?: string,
+      isMacro?: boolean,
+      source?: 'builtin' | 'indigo' | 'pubchem' | 'direct',
+      matchedName?: string,
+      error?: string
+    }>
   }
   ```
 - **`svguest:ketcher:load-status`** — progress & outcome of `load-query`:

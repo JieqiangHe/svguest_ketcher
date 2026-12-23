@@ -10,7 +10,7 @@ const DIST_WEB_ROOT = path.join(ROOT, 'dist-web');
 const DIST_WEB_COMPAT = path.join(DIST_WEB_ROOT, 'v3.21');
 const DIST_OFFLINE = path.join(ROOT, 'dist-offline');
 const PLUGIN_FILE = path.join(DIST_OFFLINE, 'svguest_ketcher.plugin.js');
-const EXPECTED_RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r4';
+const EXPECTED_RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r5';
 
 const ASPIRIN_SMILES = 'CC(=O)Oc1ccccc1C(=O)O';
 const PEPTIDE_FASTA = '>Peptide1\nACDEF';
@@ -43,6 +43,19 @@ const REQUIRED_OFFLINE_MOLECULES = [
   'Citrate',
 ];
 
+interface RecordedBatchItemResult {
+  key: string;
+  ok: boolean;
+  svg?: string;
+  ket?: string;
+  smiles?: string;
+  molfile?: string;
+  isMacro?: boolean;
+  source?: string;
+  matchedName?: string;
+  error?: string;
+}
+
 interface RecordedMessage {
   type: string;
   nonce?: string;
@@ -50,6 +63,9 @@ interface RecordedMessage {
   ketcherVersion?: string;
   indigoVersion?: string;
   mode?: string;
+  capabilities?: string[];
+  reqId?: string;
+  results?: RecordedBatchItemResult[];
   svg?: string;
   ket?: string;
   smiles?: string;
@@ -473,6 +489,33 @@ async function runEmbedModeVerification(
   expect(ready.msg.ketcherVersion).toBe('3.21.0');
   expect(ready.msg.mode).toBe(expectedMode);
   expect(ready.msg.indigoVersion).toBeTruthy();
+  expect(ready.msg.capabilities).toEqual(expect.arrayContaining(['render-batch']));
+
+  // 1b. Verify set-theme updates root dataset attribute
+  await page.evaluate(
+    (n) =>
+      (window as unknown as { __sendToIframe: (m: unknown) => void }).__sendToIframe({
+        type: 'svguest:ketcher:set-theme',
+        nonce: n,
+        theme: 'light',
+      }),
+    nonce,
+  );
+  await expect
+    .poll(() => frame.evaluate(() => document.documentElement.dataset.svkTheme), { timeout: 5_000 })
+    .toBe('light');
+  await page.evaluate(
+    (n) =>
+      (window as unknown as { __sendToIframe: (m: unknown) => void }).__sendToIframe({
+        type: 'svguest:ketcher:set-theme',
+        nonce: n,
+        theme: 'dark',
+      }),
+    nonce,
+  );
+  await expect
+    .poll(() => frame.evaluate(() => document.documentElement.dataset.svkTheme), { timeout: 5_000 })
+    .toBe('dark');
 
   // 2. Verify headless embed mode: 0px internal top bar, no language toggle, hidden native Fullscreen button
   await expect(frame.getByTestId('svk-shell')).toHaveAttribute('data-mode', 'embed');
@@ -828,6 +871,100 @@ async function runEmbedModeVerification(
   expect(microReturn.msg.isMacro).toBe(false);
   expect(microReturn.msg.ket).toContain('"atoms"');
 
+  // Regression D: Stateless svguest:ketcher:render-batch (micro, reaction, stereo upgrade,
+  // broken SMILES fallback, invalid error silence, and macro snapshot/restore leaving canvas untouched)
+  await page.evaluate(
+    (n) =>
+      (window as unknown as { __sendToIframe: (m: unknown) => void }).__sendToIframe({
+        type: 'svguest:ketcher:load-query',
+        nonce: n,
+        query: 'Caffeine',
+      }),
+    nonce,
+  );
+  await frame.waitForFunction(
+    async () => {
+      const k = window.ketcher;
+      if (!k || window.isPolymerEditorTurnedOn) return false;
+      try {
+        const s = await k.getSmiles();
+        return s.includes('N');
+      } catch {
+        return false;
+      }
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+  const canvasSmilesBeforeBatch = await frame.evaluate(() => window.ketcher!.getSmiles());
+
+  const idxBeforeBatch = await getMessageCount(page);
+  await page.evaluate(
+    ({ n, fasta }) =>
+      (window as unknown as { __sendToIframe: (m: unknown) => void }).__sendToIframe({
+        type: 'svguest:ketcher:render-batch',
+        nonce: n,
+        reqId: 'batch-r5-1',
+        items: [
+          { key: 'sa', smiles: 'O=C(O)c1ccccc1O', query: 'Salicylic acid' },
+          { key: 'rxn', smiles: 'CC(=O)O.OCC>>CC(=O)OCC.O' },
+          { key: 'fallback', smiles: 'NOT_A_SMILES(((123', query: 'Aspirin' },
+          {
+            key: 'stereo',
+            smiles: 'CC1=CC(=O)CC(C1(C=CC(=CC(=O)O)C)O)(C)C',
+            query: 'ABA',
+          },
+          { key: 'invalid', smiles: 'INVALID_SMILES_$$$' },
+          { key: 'macro', fasta, macroExportStyle: 'monomer' },
+        ],
+      }),
+    { n: nonce, fasta: PEPTIDE_FASTA },
+  );
+  const batchReply = await waitForMessage(
+    page,
+    'svguest:ketcher:render-batch-result',
+    idxBeforeBatch,
+    60_000,
+  );
+  expect(batchReply.msg.reqId).toBe('batch-r5-1');
+  const batchResults = batchReply.msg.results || [];
+  expect(batchResults.length).toBe(6);
+
+  const byKey = Object.fromEntries(batchResults.map((r) => [r.key, r]));
+  expect(byKey.sa.ok).toBe(true);
+  expect(byKey.sa.isMacro).toBe(false);
+  const saAudit = await inspectCleanMoleculeSvg(page, byKey.sa.svg!);
+  expect(saAudit.hasSvgRoot).toBe(true);
+  expect(saAudit.hasWhiteBackdropRect).toBe(false);
+  expect(saAudit.textElements).toBeGreaterThanOrEqual(2);
+
+  expect(byKey.rxn.ok).toBe(true);
+  expect(byKey.rxn.isMacro).toBe(false);
+  const rxnAudit = await inspectCleanMoleculeSvg(page, byKey.rxn.svg!);
+  expect(rxnAudit.hasSvgRoot).toBe(true);
+  expect(rxnAudit.vectorElements).toBeGreaterThan(10);
+
+  expect(byKey.fallback.ok).toBe(true);
+  expect(byKey.fallback.source).toBe('builtin');
+  expect(byKey.fallback.matchedName).toContain('Aspirin');
+
+  expect(byKey.stereo.ok).toBe(true);
+  expect(byKey.stereo.source).toBe('builtin');
+  expect(byKey.stereo.smiles).toMatch(/[@/\\]/);
+
+  expect(byKey.invalid.ok).toBe(false);
+  expect(byKey.invalid.error).toBeTruthy();
+
+  expect(byKey.macro.ok).toBe(true);
+  expect(byKey.macro.isMacro).toBe(true);
+  const macroBatchAudit = await inspectExportedMacroSvg(page, byKey.macro.svg!);
+  expect(macroBatchAudit.visibleBonds).toBeGreaterThanOrEqual(4);
+
+  // Confirm visible interactive canvas was restored back to Caffeine in Molecules mode
+  expect(await frame.evaluate(() => Boolean(window.isPolymerEditorTurnedOn))).toBe(false);
+  const canvasSmilesAfterBatch = await frame.evaluate(() => window.ketcher!.getSmiles());
+  expect(canvasSmilesAfterBatch).toBe(canvasSmilesBeforeBatch);
+
   // Verify zero svguest:ketcher:error messages across the full flow
   const errorMsgs = await page.evaluate(() =>
     ((window as unknown as { __messages?: RecordedMessage[] }).__messages || []).filter(
@@ -1047,6 +1184,35 @@ test.describe('svguest_ketcher Dual-Active & Dual-Mode E2E Verification', () => 
 
       const frame = await getEditorFrame(page);
       await runEmbedModeVerification(page, frame, nonce, 'web', 'en');
+
+      // Validate every entry in BUILTIN_MOLECULES parses and renders cleanly via render-batch
+      const lookupSrc = fs.readFileSync(path.join(ROOT, 'src', 'moleculeLookup.ts'), 'utf8');
+      const builtinItems: Array<{ key: string; query: string }> = [];
+      for (const m of lookupSrc.matchAll(/canonicalName:\s*'([^']+)'[\s\S]*?aliases:\s*\['([^']+)'/g)) {
+        builtinItems.push({ key: m[1], query: m[2] });
+      }
+      expect(builtinItems.length).toBeGreaterThanOrEqual(80);
+      const idxBeforeBuiltins = await getMessageCount(page);
+      await page.evaluate(
+        ({ n, items }) =>
+          (window as unknown as { __sendToIframe: (m: unknown) => void }).__sendToIframe({
+            type: 'svguest:ketcher:render-batch',
+            nonce: n,
+            reqId: 'batch-all-builtins',
+            items,
+          }),
+        { n: nonce, items: builtinItems },
+      );
+      const allBuiltinsReply = await waitForMessage(
+        page,
+        'svguest:ketcher:render-batch-result',
+        idxBeforeBuiltins,
+        90_000,
+      );
+      const failedBuiltins = (allBuiltinsReply.msg.results || []).filter(
+        (r) => !r.ok || !r.svg?.includes('<svg'),
+      );
+      expect(failedBuiltins).toEqual([]);
 
       // Prove strictly relative `./` loading under `/svguest_ketcher/` (never leaked to root `/assets/`)
       const badRootAssetRequests = requestLog.filter((p) => p.startsWith('/assets/'));

@@ -21,6 +21,7 @@ export interface ReadyMessage {
   ketcherVersion: string;
   indigoVersion: string;
   mode: BuildMode;
+  capabilities?: string[];
 }
 
 export interface LoadMessage {
@@ -49,10 +50,55 @@ export interface SetLangMessage {
   lang: HostLang | 'zh-CN';
 }
 
+export interface SetThemeMessage {
+  type: 'svguest:ketcher:set-theme' | 'set-theme';
+  nonce: string;
+  theme: HostTheme;
+}
+
 export interface ExportMessage {
   type: 'svguest:ketcher:export' | 'svguest:ketcher:request-export' | 'request-export';
   nonce: string;
   macroExportStyle?: MacroExportStyle;
+}
+
+export interface RenderBatchItem {
+  key: string;
+  smiles?: string;
+  query?: string;
+  ket?: string;
+  molfile?: string;
+  fasta?: string;
+  idt?: string;
+  helm?: string;
+  macroExportStyle?: MacroExportStyle;
+}
+
+export interface RenderBatchMessage {
+  type: 'svguest:ketcher:render-batch';
+  nonce: string;
+  reqId: string;
+  items: RenderBatchItem[];
+}
+
+export interface RenderBatchItemResult {
+  key: string;
+  ok: boolean;
+  svg?: string;
+  ket?: string;
+  smiles?: string;
+  molfile?: string;
+  isMacro?: boolean;
+  source?: QueryLoadSource | 'direct';
+  matchedName?: string;
+  error?: string;
+}
+
+export interface RenderBatchResultMessage {
+  type: 'svguest:ketcher:render-batch-result';
+  nonce: string;
+  reqId: string;
+  results: RenderBatchItemResult[];
 }
 
 export interface LoadStatusMessage {
@@ -91,12 +137,15 @@ export type IncomingRpcMessage =
   | LoadMessage
   | LoadQueryMessage
   | SetLangMessage
-  | ExportMessage;
+  | SetThemeMessage
+  | ExportMessage
+  | RenderBatchMessage;
 
 export type OutgoingRpcMessage =
   | ReadyMessage
   | LoadStatusMessage
   | ResultMessage
+  | RenderBatchResultMessage
   | CancelMessage
   | ErrorMessage;
 

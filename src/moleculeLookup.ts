@@ -254,7 +254,7 @@ export const BUILTIN_MOLECULES: readonly BuiltinMoleculeEntry[] = [
     aliases: ['gaba', 'gamma-aminobutyric acid', '4-aminobutanoic acid', '56-12-2'],
   },
 
-  // Common benchmark small molecules
+  // Common benchmark small molecules & drugs
   {
     canonicalName: 'Aspirin',
     smiles: 'CC(=O)OC1=CC=CC=C1C(=O)O',
@@ -264,6 +264,324 @@ export const BUILTIN_MOLECULES: readonly BuiltinMoleculeEntry[] = [
     canonicalName: 'Caffeine',
     smiles: 'CN1C=NC2=C1C(=O)N(C(=O)N2C)C',
     aliases: ['caffeine', '咖啡因', '58-08-2'],
+  },
+  {
+    canonicalName: 'Ibuprofen',
+    smiles: 'CC(C)CC1=CC=C(C=C1)C(C)C(=O)O',
+    aliases: ['ibuprofen', '布洛芬', '15687-27-1'],
+  },
+  {
+    canonicalName: 'Acetaminophen (Paracetamol)',
+    smiles: 'CC(=O)NC1=CC=C(C=C1)O',
+    aliases: ['acetaminophen', 'paracetamol', '对乙酰氨基酚', '扑热息痛', '103-90-2'],
+  },
+  {
+    canonicalName: 'Metformin',
+    smiles: 'CN(C)C(=N)NC(=N)N',
+    aliases: ['metformin', '二甲双胍', '657-24-9'],
+  },
+  {
+    canonicalName: 'Curcumin',
+    smiles: 'COC1=C(C=CC(=C1)/C=C/C(=O)CC(=O)/C=C/C2=CC(=C(C=C2)O)OC)O',
+    aliases: ['curcumin', '姜黄素', '458-37-7'],
+  },
+  {
+    canonicalName: 'Artemisinin',
+    smiles: 'C[C@@H]1CC[C@H]2[C@H](C)C(=O)O[C@@H]3O[C@@]4(C)CC[C@@H]1[C@]23OO4',
+    aliases: ['artemisinin', '青蒿素', '63968-64-9'],
+  },
+  {
+    canonicalName: 'Resveratrol',
+    smiles: 'OC1=CC=C(/C=C/C2=CC(O)=CC(O)=C2)C=C1',
+    aliases: ['resveratrol', 'trans-resveratrol', '白藜芦醇', '501-36-0'],
+  },
+  {
+    canonicalName: 'Quercetin',
+    smiles: 'O=C1C(O)=C(OC2=CC(O)=CC(O)=C12)C3=CC=C(O)C(O)=C3',
+    aliases: ['quercetin', '槲皮素', '117-39-5'],
+  },
+  {
+    canonicalName: 'Kaempferol',
+    smiles: 'O=C1C(O)=C(OC2=CC(O)=CC(O)=C12)C3=CC=C(O)C=C3',
+    aliases: ['kaempferol', '山奈酚', '520-18-3'],
+  },
+  {
+    canonicalName: 'Naringenin',
+    smiles: 'O=C1C[C@H](OC2=CC(O)=CC(O)=C12)C3=CC=C(O)C=C3',
+    aliases: ['naringenin', '柚皮素', '480-41-1'],
+  },
+  {
+    canonicalName: 'Cyanidin',
+    smiles: 'OC1=CC(O)=C2C=C(O)C(=[O+]C2=C1)C3=CC=C(O)C(O)=C3',
+    aliases: ['cyanidin', '矢车菊素', '528-58-5'],
+  },
+  {
+    canonicalName: 'Gallic acid',
+    smiles: 'O=C(O)C1=CC(O)=C(O)C(O)=C1',
+    aliases: ['gallic acid', '没食子酸', '149-91-7'],
+  },
+  {
+    canonicalName: 'Chlorogenic acid',
+    smiles: 'O=C(O)[C@]1(O)C[C@@H](O)[C@@H](O)[C@H](OC(=O)/C=C/C2=CC(O)=C(O)C=C2)C1',
+    aliases: ['chlorogenic acid', '绿原酸', '327-97-9'],
+  },
+
+  // Phenylpropanoid, shikimate & lignin precursors
+  {
+    canonicalName: 'Shikimic acid (Shikimate)',
+    smiles: 'O=C(O)C1=C[C@@H](O)[C@@H](O)[C@H](O)C1',
+    aliases: ['shikimate', 'shikimic acid', '莽草酸', '138-59-0'],
+  },
+  {
+    canonicalName: 'Chorismic acid (Chorismate)',
+    smiles: 'C=C(C(=O)O)O[C@@H]1C=C(C=C[C@H]1O)C(=O)O',
+    aliases: ['chorismate', 'chorismic acid', '分支酸', '617-12-9'],
+  },
+  {
+    canonicalName: 'trans-Cinnamic acid',
+    smiles: 'O=C(O)/C=C/C1=CC=CC=C1',
+    aliases: ['cinnamic acid', 'trans-cinnamic acid', 'cinnamate', '肉桂酸', '140-10-3'],
+  },
+  {
+    canonicalName: 'p-Coumaric acid',
+    smiles: 'O=C(O)/C=C/C1=CC=C(O)C=C1',
+    aliases: ['p-coumaric acid', 'coumaric acid', '4-coumarate', 'p-coumarate', '对香豆酸', '501-98-4'],
+  },
+  {
+    canonicalName: 'Caffeic acid',
+    smiles: 'O=C(O)/C=C/C1=CC(O)=C(O)C=C1',
+    aliases: ['caffeic acid', 'caffeate', '咖啡酸', '331-39-5'],
+  },
+  {
+    canonicalName: 'Ferulic acid',
+    smiles: 'COC1=CC(/C=C/C(=O)O)=CC=C1O',
+    aliases: ['ferulic acid', 'ferulate', '阿魏酸', '1135-24-6'],
+  },
+  {
+    canonicalName: 'Sinapic acid',
+    smiles: 'COC1=CC(/C=C/C(=O)O)=CC(OC)=C1O',
+    aliases: ['sinapic acid', 'sinapate', '芥子酸', '530-59-6'],
+  },
+
+  // Standard amino acids & primary nitrogen metabolites
+  {
+    canonicalName: 'Glycine',
+    smiles: 'NCC(=O)O',
+    aliases: ['glycine', 'gly', '甘氨酸', '56-40-6'],
+  },
+  {
+    canonicalName: 'L-Alanine',
+    smiles: 'C[C@H](N)C(=O)O',
+    aliases: ['alanine', 'l-alanine', 'ala', '丙氨酸', '56-41-7'],
+  },
+  {
+    canonicalName: 'L-Serine',
+    smiles: 'N[C@@H](CO)C(=O)O',
+    aliases: ['serine', 'l-serine', 'ser', '丝氨酸', '56-45-1'],
+  },
+  {
+    canonicalName: 'L-Cysteine',
+    smiles: 'N[C@@H](CS)C(=O)O',
+    aliases: ['cysteine', 'l-cysteine', 'cys', '半胱氨酸', '52-90-4'],
+  },
+  {
+    canonicalName: 'L-Methionine',
+    smiles: 'CSCC[C@H](N)C(=O)O',
+    aliases: ['methionine', 'l-methionine', 'met', '蛋氨酸', '甲硫氨酸', '63-68-3'],
+  },
+  {
+    canonicalName: 'L-Glutamate (Glutamic acid)',
+    smiles: 'N[C@@H](CCC(=O)O)C(=O)O',
+    aliases: ['glutamate', 'glutamic acid', 'l-glutamate', 'l-glutamic acid', 'glu', '谷氨酸', '56-86-0'],
+  },
+  {
+    canonicalName: 'L-Glutamine',
+    smiles: 'NC(=O)CC[C@H](N)C(=O)O',
+    aliases: ['glutamine', 'l-glutamine', 'gln', '谷氨酰胺', '56-85-9'],
+  },
+  {
+    canonicalName: 'L-Aspartate (Aspartic acid)',
+    smiles: 'N[C@@H](CC(=O)O)C(=O)O',
+    aliases: ['aspartate', 'aspartic acid', 'l-aspartate', 'l-aspartic acid', 'asp', '天冬氨酸', '56-84-8'],
+  },
+  {
+    canonicalName: 'L-Asparagine',
+    smiles: 'NC(=O)C[C@H](N)C(=O)O',
+    aliases: ['asparagine', 'l-asparagine', 'asn', '天冬酰胺', '70-47-3'],
+  },
+  {
+    canonicalName: 'L-Phenylalanine',
+    smiles: 'N[C@@H](CC1=CC=CC=C1)C(=O)O',
+    aliases: ['phenylalanine', 'l-phenylalanine', 'phe', '苯丙氨酸', '63-91-2'],
+  },
+  {
+    canonicalName: 'L-Tyrosine',
+    smiles: 'N[C@@H](CC1=CC=C(O)C=C1)C(=O)O',
+    aliases: ['tyrosine', 'l-tyrosine', 'tyr', '酪氨酸', '60-18-4'],
+  },
+  {
+    canonicalName: 'L-Tryptophan',
+    smiles: 'N[C@@H](CC1=CNC2=CC=CC=C12)C(=O)O',
+    aliases: ['tryptophan', 'l-tryptophan', 'trp', '色氨酸', '73-22-3'],
+  },
+  {
+    canonicalName: 'L-Lysine',
+    smiles: 'NCCCC[C@H](N)C(=O)O',
+    aliases: ['lysine', 'l-lysine', 'lys', '赖氨酸', '56-87-1'],
+  },
+  {
+    canonicalName: 'L-Arginine',
+    smiles: 'NC(=N)NCCC[C@H](N)C(=O)O',
+    aliases: ['arginine', 'l-arginine', 'arg', '精氨酸', '74-79-3'],
+  },
+  {
+    canonicalName: 'L-Histidine',
+    smiles: 'N[C@@H](CC1=CNC=N1)C(=O)O',
+    aliases: ['histidine', 'l-histidine', 'his', '组氨酸', '71-00-1'],
+  },
+  {
+    canonicalName: 'L-Valine',
+    smiles: 'CC(C)[C@H](N)C(=O)O',
+    aliases: ['valine', 'l-valine', 'val', '缬氨酸', '72-18-4'],
+  },
+  {
+    canonicalName: 'L-Leucine',
+    smiles: 'CC(C)C[C@H](N)C(=O)O',
+    aliases: ['leucine', 'l-leucine', 'leu', '亮氨酸', '61-90-5'],
+  },
+  {
+    canonicalName: 'L-Isoleucine',
+    smiles: 'CC[C@H](C)[C@H](N)C(=O)O',
+    aliases: ['isoleucine', 'l-isoleucine', 'ile', '异亮氨酸', '73-32-5'],
+  },
+  {
+    canonicalName: 'L-Threonine',
+    smiles: 'C[C@@H](O)[C@H](N)C(=O)O',
+    aliases: ['threonine', 'l-threonine', 'thr', '苏氨酸', '72-19-5'],
+  },
+
+  // Central carbon metabolism, nucleotides & signaling cofactors
+  {
+    canonicalName: 'S-Adenosyl-L-methionine (SAM)',
+    smiles: 'C[S+](CC[C@H](N)C(=O)O)C[C@H]1O[C@@H](N2C=NC3=C(N)N=CN=C32)[C@H](O)[C@@H]1O',
+    aliases: ['sam', 's-adenosylmethionine', 's-adenosyl-l-methionine', 'adomet', 's-腺苷甲硫氨酸', '29908-03-0'],
+  },
+  {
+    canonicalName: 'Cyclic AMP (cAMP)',
+    smiles: 'NC1=C2N=CN([C@@H]3O[C@@H]4COP(=O)(O)O[C@H]4[C@H]3O)C2=NC=N1',
+    aliases: ['camp', 'cyclic amp', '3,5-cyclic amp', '环磷酸腺苷', '60-92-4'],
+  },
+  {
+    canonicalName: 'Guanosine triphosphate (GTP)',
+    smiles: 'NC1=NC2=C(N=CN2[C@@H]3O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]3O)C(=O)N1',
+    aliases: ['gtp', 'guanosine triphosphate', '三磷酸鸟苷', '86-01-1'],
+  },
+  {
+    canonicalName: 'Guanosine diphosphate (GDP)',
+    smiles: 'NC1=NC2=C(N=CN2[C@@H]3O[C@H](COP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]3O)C(=O)N1',
+    aliases: ['gdp', 'guanosine diphosphate', '二磷酸鸟苷', '146-91-8'],
+  },
+  {
+    canonicalName: 'D-Glucose-6-phosphate (G6P)',
+    smiles: 'O=P(O)(O)OC[C@H]1OC(O)[C@H](O)[C@@H](O)[C@@H]1O',
+    aliases: ['g6p', 'glucose-6-phosphate', 'glucose 6-phosphate', '6-磷酸葡萄糖', '56-73-5'],
+  },
+  {
+    canonicalName: 'Phosphoenolpyruvate (PEP)',
+    smiles: 'C=C(OP(=O)(O)O)C(=O)O',
+    aliases: ['pep', 'phosphoenolpyruvate', 'phosphoenolpyruvic acid', '磷酸烯醇式丙酮酸', '138-08-9'],
+  },
+  {
+    canonicalName: '3-Phosphoglycerate (3-PGA)',
+    smiles: 'O=C(O)[C@H](O)COP(=O)(O)O',
+    aliases: ['3-pga', '3pga', '3-phosphoglycerate', '3-phosphoglyceric acid', '3-磷酸甘油酸', '820-11-1'],
+  },
+  {
+    canonicalName: 'Ribulose-1,5-bisphosphate (RuBP)',
+    smiles: 'O=C(COP(=O)(O)O)[C@H](O)[C@H](O)COP(=O)(O)O',
+    aliases: ['rubp', 'ribulose-1,5-bisphosphate', 'ribulose 1,5-bisphosphate', '1,5-二磷酸核酮糖', '24218-00-6'],
+  },
+  {
+    canonicalName: 'L-Lactate (Lactic acid)',
+    smiles: 'C[C@H](O)C(=O)O',
+    aliases: ['lactate', 'lactic acid', 'l-lactate', 'l-lactic acid', '乳酸', '79-33-4'],
+  },
+  {
+    canonicalName: 'Isocitrate (Isocitric acid)',
+    smiles: 'O=C(O)C[C@@H](C(=O)O)[C@H](O)C(=O)O',
+    aliases: ['isocitrate', 'isocitric acid', '异柠檬酸', '320-77-4'],
+  },
+  {
+    canonicalName: 'Isopentenyl pyrophosphate (IPP)',
+    smiles: 'CC(=C)CCOP(=O)(O)OP(=O)(O)O',
+    aliases: ['ipp', 'isopentenyl pyrophosphate', 'isopentenyl diphosphate', '异戊烯基焦磷酸', '358-71-4'],
+  },
+  {
+    canonicalName: 'Mevalonic acid (Mevalonate)',
+    smiles: 'C[C@](O)(CCO)CC(=O)O',
+    aliases: ['mevalonate', 'mevalonic acid', 'mva', '甲羟戊酸', '150-97-0'],
+  },
+  {
+    canonicalName: 'Acetyl-CoA',
+    smiles: 'CC(=O)SCCNC(=O)CCNC(=O)[C@H](O)C(C)(C)COP(=O)(O)OP(=O)(O)OC[C@H]1O[C@@H](N2C=NC3=C(N)N=CN=C32)[C@H](O)[C@@H]1OP(=O)(O)O',
+    aliases: ['acetyl-coa', 'acetyl coa', 'acetyl coenzyme a', '乙酰辅酶a', '72-89-9'],
+  },
+
+  // Neurotransmitters, lipids & common lab molecules
+  {
+    canonicalName: 'Dopamine',
+    smiles: 'NCCC1=CC(O)=C(O)C=C1',
+    aliases: ['dopamine', '多巴胺', '51-61-6'],
+  },
+  {
+    canonicalName: 'Serotonin (5-HT)',
+    smiles: 'NCCC1=CNC2=C1C=C(O)C=C2',
+    aliases: ['serotonin', '5-ht', '5-hydroxytryptamine', '血清素', '5-羟色胺', '50-67-9'],
+  },
+  {
+    canonicalName: 'Acetylcholine',
+    smiles: 'CC(=O)OCC[N+](C)(C)C',
+    aliases: ['acetylcholine', 'ach', '乙酰胆碱', '51-84-3'],
+  },
+  {
+    canonicalName: 'Cholesterol',
+    smiles: 'C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CC[C@H]3[C@H]2CC=C4[C@@]3(CC[C@@H](C4)O)C)C',
+    aliases: ['cholesterol', '胆固醇', '57-88-5'],
+  },
+  {
+    canonicalName: 'Glycerol',
+    smiles: 'OCC(O)CO',
+    aliases: ['glycerol', 'glycerin', '甘油', '丙三醇', '56-81-5'],
+  },
+  {
+    canonicalName: 'Urea',
+    smiles: 'NC(=O)N',
+    aliases: ['urea', '尿素', '57-13-6'],
+  },
+  {
+    canonicalName: 'Ethanol',
+    smiles: 'CCO',
+    aliases: ['ethanol', 'ethyl alcohol', '乙醇', '酒精', '64-17-5'],
+  },
+  {
+    canonicalName: 'Acetic acid',
+    smiles: 'CC(=O)O',
+    aliases: ['acetic acid', 'acetate', '乙酸', '醋酸', '64-19-7'],
+  },
+  {
+    canonicalName: 'Hydrogen peroxide',
+    smiles: 'OO',
+    aliases: ['hydrogen peroxide', 'h2o2', '过氧化氢', '双氧水', '7722-84-1'],
+  },
+  {
+    canonicalName: 'DMSO (Dimethyl sulfoxide)',
+    smiles: 'CS(=O)C',
+    aliases: ['dmso', 'dimethyl sulfoxide', '二甲基亚砜', '67-68-5'],
+  },
+  {
+    canonicalName: 'EDTA',
+    smiles: 'O=C(O)CN(CCN(CC(=O)O)CC(=O)O)CC(=O)O',
+    aliases: ['edta', 'ethylenediaminetetraacetic acid', '乙二胺四乙酸', '60-00-4'],
   },
 ];
 
@@ -299,7 +617,7 @@ export function lookupBuiltinMolecule(query: string): BuiltinMoleculeEntry | nul
   return null;
 }
 
-function isDirectStructuredFormat(input: string): boolean {
+export function isDirectStructuredFormat(input: string): boolean {
   const s = input.trim();
   if (!s) return false;
   if (s.startsWith('{')) return true; // KET JSON
@@ -375,16 +693,22 @@ async function fetchSmilesFromPubChem(query: string, timeoutMs = 8000): Promise<
   }
 }
 
+export interface ResolvedQueryStructure {
+  struct: string;
+  source: 'builtin' | 'indigo' | 'pubchem';
+  matchedName?: string;
+}
+
 /**
- * Unified query resolver & loader:
+ * Stateless query resolver without mutating the visible Ketcher canvas:
  * 1. Built-in offline plant physiology & biochemistry SMILES table (0ms offline).
  * 2. Local Indigo / Ketcher parsing (KET, Molfile, InChI, SMILES, HELM, FASTA, IDT).
  * 3. Online PubChem name / CAS lookup fallback.
  */
-export async function resolveAndLoadQuery(
+export async function resolveQueryStructure(
   ketcher: Ketcher,
   rawQuery: string,
-): Promise<QueryLoadResult> {
+): Promise<ResolvedQueryStructure> {
   const query = rawQuery.trim();
   if (!query) {
     throw new Error('Query is empty');
@@ -393,8 +717,8 @@ export async function resolveAndLoadQuery(
   // Step 1: Built-in offline biochemical & phytohormone table
   const builtin = lookupBuiltinMolecule(query);
   if (builtin) {
-    await loadStructureIntoKetcher(ketcher, builtin.smiles);
     return {
+      struct: builtin.smiles,
       source: 'builtin',
       matchedName: builtin.canonicalName,
     };
@@ -402,8 +726,7 @@ export async function resolveAndLoadQuery(
 
   // Step 2a: Direct structured chemical formats (KET, Molfile, InChI, HELM, FASTA, IDT)
   if (isDirectStructuredFormat(query)) {
-    await loadStructureIntoKetcher(ketcher, query);
-    return { source: 'indigo' };
+    return { struct: query, source: 'indigo' };
   }
 
   // Step 2b: Try Indigo parsing for SMILES / SMARTS unless clearly a CAS number or multi-word name
@@ -414,8 +737,7 @@ export async function resolveAndLoadQuery(
         output_format: ChemicalMimeType.KET,
       });
       if (converted?.struct && converted.struct.trim().startsWith('{')) {
-        await loadStructureIntoKetcher(ketcher, converted.struct);
-        return { source: 'indigo' };
+        return { struct: converted.struct, source: 'indigo' };
       }
     } catch {
       // Not valid SMILES/Indigo syntax -> fall through to PubChem lookup
@@ -424,9 +746,24 @@ export async function resolveAndLoadQuery(
 
   // Step 3: Online PubChem lookup by name or CAS
   const pubchemSmiles = await fetchSmilesFromPubChem(query);
-  await loadStructureIntoKetcher(ketcher, pubchemSmiles);
   return {
+    struct: pubchemSmiles,
     source: 'pubchem',
     matchedName: query,
+  };
+}
+
+/**
+ * Unified query resolver & loader into the interactive Ketcher canvas.
+ */
+export async function resolveAndLoadQuery(
+  ketcher: Ketcher,
+  rawQuery: string,
+): Promise<QueryLoadResult> {
+  const resolved = await resolveQueryStructure(ketcher, rawQuery);
+  await loadStructureIntoKetcher(ketcher, resolved.struct);
+  return {
+    source: resolved.source,
+    matchedName: resolved.matchedName,
   };
 }

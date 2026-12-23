@@ -104,7 +104,15 @@ function waitAnimationFrames(count = 2): Promise<void> {
         resolve();
         return;
       }
-      requestAnimationFrame(() => step(remaining - 1));
+      let done = false;
+      const next = () => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(timer);
+        step(remaining - 1);
+      };
+      const timer = window.setTimeout(next, 32);
+      requestAnimationFrame(next);
     };
     step(count);
   });

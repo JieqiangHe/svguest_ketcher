@@ -30,7 +30,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
-const RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r4';
+const RELEASE_VERSION = process.env.SVGUEST_RELEASE_VERSION || '3.21.0-r5';
 const KETCHER_VERSION = '3.21.0';
 const INDIGO_VERSION = '1.49.0';
 const COMPAT_SUBPATH = 'v3.21';
